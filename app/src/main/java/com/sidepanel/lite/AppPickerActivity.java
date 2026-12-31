@@ -30,9 +30,11 @@ public final class AppPickerActivity extends Activity {
     private static final int TAB_ALL = 0;
     private static final int TAB_PINNED = 1;
     private static final int TAB_HIDDEN_RECENTS = 2;
+    private static final int TAB_NO_PANEL = 3;
 
     private final List<PinnedApp> pinnedApps = new ArrayList<>();
     private final Set<String> hiddenRecents = new HashSet<>();
+    private final Set<String> noPanelApps = new HashSet<>();
     private final List<AppInfoCache.AppEntry> allApps = new ArrayList<>();
     private final List<AppInfoCache.AppEntry> filteredApps = new ArrayList<>();
     private final Map<String, PinnedApp> pinnedMap = new HashMap<>();
@@ -49,6 +51,7 @@ public final class AppPickerActivity extends Activity {
         accentColor = Prefs.getAccentColor(this);
         pinnedApps.addAll(Prefs.getPinnedApps(this));
         hiddenRecents.addAll(Prefs.getHiddenRecentApps(this));
+        noPanelApps.addAll(Prefs.getNoPanelApps(this));
         rebuildPinnedMap();
 
         LinearLayout root = new LinearLayout(this);
@@ -79,15 +82,15 @@ public final class AppPickerActivity extends Activity {
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
         topBar.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        // 3 Tabs: All | Pinned | Hide Recents
+        // 4 Tabs: All | Pinned | Hide Recents | No Panel
         LinearLayout tabRow = new LinearLayout(this);
         tabRow.setOrientation(LinearLayout.HORIZONTAL);
         tabRow.setPadding(dp(14), dp(10), dp(14), dp(4));
         root.addView(tabRow);
 
-        String[] tabNames = new String[] { "All Apps", "Pinned", "Hide from Recents" };
-        tabBtns = new TextView[3];
-        for (int i = 0; i < 3; i++) {
+        String[] tabNames = new String[] { "All Apps", "Pinned", "Hide Recents", "No Panel" };
+        tabBtns = new TextView[4];
+        for (int i = 0; i < 4; i++) {
             final int idx = i;
             TextView b = new TextView(this);
             b.setText(tabNames[i]);
@@ -95,7 +98,7 @@ public final class AppPickerActivity extends Activity {
             b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             b.setPadding(dp(6), dp(8), dp(6), dp(8));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            if (i < 2) lp.rightMargin = dp(6);
+            if (i < 3) lp.rightMargin = dp(6);
             tabRow.addView(b, lp);
             tabBtns[i] = b;
             b.setOnClickListener(new View.OnClickListener() {
@@ -110,7 +113,7 @@ public final class AppPickerActivity extends Activity {
         styleTabs();
 
         TextView hint = new TextView(this);
-        hint.setText("Tap an app to pin/unpin. In 'Hide from Recents', tap apps to hide them from Recent Apps (keyboards & sharing menus are auto-hidden).");
+        hint.setText("Tap an app to pin/unpin. In 'Hide from Recents', tap apps to hide them from Recent Apps (keyboards & sharing menus are auto-hidden). In 'No Panel', tap apps (e.g. video players) where the side bar should not show.");
         hint.setTextColor(0xFFA1A1AA);
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         hint.setPadding(dp(16), dp(6), dp(16), dp(6));
@@ -205,6 +208,18 @@ public final class AppPickerActivity extends Activity {
                     filteredApps.add(e);
                 }
             }
+        } else if (currentTab == TAB_NO_PANEL) {
+            // Selected apps first, then all others
+            for (AppInfoCache.AppEntry e : allApps) {
+                if (noPanelApps.contains(e.packageName) && matchesQuery(e.label, e.packageName)) {
+                    filteredApps.add(e);
+                }
+            }
+            for (AppInfoCache.AppEntry e : allApps) {
+                if (!noPanelApps.contains(e.packageName) && matchesQuery(e.label, e.packageName)) {
+                    filteredApps.add(e);
+                }
+            }
         } else {
             for (PinnedApp pa : pinnedApps) {
                 String label = AppInfoCache.getLabel(this, pa.packageName);
@@ -251,7 +266,10 @@ public final class AppPickerActivity extends Activity {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(14), dp(10), dp(14), dp(10));
 
-            if (currentTab == TAB_HIDDEN_RECENTS) {
+            final boolean noPanel = noPanelApps.contains(entry.packageName);
+            if (currentTab == TAB_NO_PANEL) {
+                row.setBackgroundColor(noPanel ? 0xFF1F1C1C : 0xFF141414);
+            } else if (currentTab == TAB_HIDDEN_RECENTS) {
                 row.setBackgroundColor((isHidden || isAutoHidden) ? 0xFF1F1C1C : 0xFF141414);
             } else {
                 row.setBackgroundColor(pinned != null ? 0xFF1C1F1F : 0xFF141414);
@@ -273,7 +291,10 @@ public final class AppPickerActivity extends Activity {
             textCol.addView(name);
 
             TextView sub = new TextView(AppPickerActivity.this);
-            if (currentTab == TAB_HIDDEN_RECENTS) {
+            if (currentTab == TAB_NO_PANEL) {
+                sub.setText(noPanel ? "Side bar hidden in this app" : "Side bar shown");
+                sub.setTextColor(noPanel ? accentColor : 0xFF71717A);
+            } else if (currentTab == TAB_HIDDEN_RECENTS) {
                 if (isAutoHidden) {
                     sub.setText("Auto-hidden (keyboard / share menu)");
                     sub.setTextColor(0xFFA1A1AA);
@@ -293,7 +314,25 @@ public final class AppPickerActivity extends Activity {
 
             row.addView(textCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-            if (currentTab == TAB_HIDDEN_RECENTS) {
+            if (currentTab == TAB_NO_PANEL) {
+                TextView chip = new TextView(AppPickerActivity.this);
+                chip.setText(noPanel ? "Hidden ✓" : "Shown");
+                chip.setTextColor(noPanel ? 0xFFFFFFFF : 0xFFA1A1AA);
+                chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+                chip.setPadding(dp(10), dp(6), dp(10), dp(6));
+                chip.setBackground(boxBg(noPanel ? accentColor : 0xFF262626,
+                        noPanel ? accentColor : 0xFF3F3F46));
+                row.addView(chip);
+
+                row.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        if (!noPanelApps.remove(entry.packageName)) noPanelApps.add(entry.packageName);
+                        Prefs.saveNoPanelApps(AppPickerActivity.this, noPanelApps);
+                        applyFilter();
+                    }
+                });
+            } else if (currentTab == TAB_HIDDEN_RECENTS) {
                 TextView hideChip = new TextView(AppPickerActivity.this);
                 hideChip.setText(isAutoHidden ? "Auto" : (isHidden ? "Hidden ✓" : "Visible"));
                 hideChip.setTextColor((isHidden || isAutoHidden) ? 0xFFFFFFFF : 0xFFA1A1AA);

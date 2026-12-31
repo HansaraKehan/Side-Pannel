@@ -38,6 +38,7 @@ public final class Prefs {
     private static final String KEY_MORE_APPS_ENABLED = "more_apps_enabled";
     private static final String KEY_PINNED_APPS = "pinned_apps";
     private static final String KEY_HIDDEN_RECENT_APPS = "hidden_recent_apps";
+    private static final String KEY_NO_PANEL_APPS = "no_panel_apps";
     private static final String KEY_ACCENT_COLOR = "accent_color";
 
     // The panel runs in its own process: re-read changes from disk, and write
@@ -168,6 +169,20 @@ public final class Prefs {
             first = false;
         }
         sp(c).edit().putString(KEY_HIDDEN_RECENT_APPS, sb.toString()).commit();
+        notifyReload(c);
+    }
+
+    /** Apps in which the side bar is not shown. */
+    public static Set<String> getNoPanelApps(Context c) {
+        Set<String> set = new HashSet<>();
+        for (String line : sp(c).getString(KEY_NO_PANEL_APPS, "").split("\\n")) {
+            if (!line.isEmpty()) set.add(line);
+        }
+        return set;
+    }
+
+    public static void saveNoPanelApps(Context c, Set<String> set) {
+        sp(c).edit().putString(KEY_NO_PANEL_APPS, android.text.TextUtils.join("\n", set)).commit();
         notifyReload(c);
     }
 

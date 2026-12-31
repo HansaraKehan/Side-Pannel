@@ -91,6 +91,7 @@ public final class SidePanelService extends AccessibilityService {
 
     private final LinkedList<String> recentPackages = new LinkedList<>();
     private String currentForegroundPkg = "";
+    private String screenPkg = ""; // app on screen, used to decide whether to show the bar
     private String defaultLauncherPkg = "";
 
     private final BroadcastReceiver reloadReceiver = new BroadcastReceiver() {
@@ -115,6 +116,7 @@ public final class SidePanelService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
+        CrashLog.install(this);
         sRunning = true;
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         mainHandler = new Handler(Looper.getMainLooper());
@@ -173,7 +175,13 @@ public final class SidePanelService extends AccessibilityService {
             CharSequence pkgCs = event.getPackageName();
             if (pkgCs == null) return;
             String pkg = pkgCs.toString();
-            if (pkg.isEmpty() || pkg.equals(getPackageName()) || "com.android.systemui".equals(pkg)) return;
+            if (pkg.isEmpty() || "com.android.systemui".equals(pkg)) return;
+
+            // Our own overlay windows also send events; only our activities count.
+            boolean own = pkg.equals(getPackageName());
+            if (own && !String.valueOf(event.getClassName()).startsWith(getPackageName())) return;
+            updateBarForApp(pkg, own);
+            if (own) return;
 
             currentForegroundPkg = pkg;
 
@@ -187,6 +195,23 @@ public final class SidePanelService extends AccessibilityService {
                 recentPackages.removeLast();
             }
         } catch (Throwable ignored) {
+        }
+    }
+
+    private void updateBarForApp(String pkg, boolean own) {
+        boolean blocked = Prefs.getNoPanelApps(this).contains(pkg);
+        // Keyboards, popups and share sheets must not bring the bar back over a blocked app.
+        if (!blocked && !own && !pkg.equals(defaultLauncherPkg)
+                && (AppInfoCache.isAutoExcludedRecent(this, pkg) || !AppInfoCache.isLaunchable(this, pkg))) {
+            return;
+        }
+        screenPkg = pkg;
+        if (blocked) {
+            closeAppDrawer();
+            closePanel();
+            removeHandle();
+        } else if (handleView == null) {
+            rebuildHandle();
         }
     }
 
@@ -256,7 +281,7 @@ public final class SidePanelService extends AccessibilityService {
 
     private void rebuildHandle() {
         removeHandle();
-        if (wm == null || !sRunning) return;
+        if (wm == null || !sRunning || Prefs.getNoPanelApps(this).contains(screenPkg)) return;
 
         final boolean isLeft = Prefs.getEdge(this) == Prefs.EDGE_LEFT;
         final int barWidthPx = dp(Prefs.getBarWidthDp(this));

@@ -29,6 +29,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        CrashLog.install(this);
         buildUi();
     }
 
@@ -94,12 +95,34 @@ public final class MainActivity extends Activity {
         });
         svcCard.addView(openAccBtn, marginTop(dp(10)));
 
+        TextView reportBtn = makeButton("Show crash report", 0xFF2A2A2A);
+        reportBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                final String report = CrashLog.report(MainActivity.this);
+                new android.app.AlertDialog.Builder(MainActivity.this)
+                        .setTitle("Crash report")
+                        .setMessage(report)
+                        .setPositiveButton("Copy", new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface d, int which) {
+                                android.content.ClipboardManager cm =
+                                        (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                                cm.setPrimaryClip(android.content.ClipData.newPlainText("report", report));
+                            }
+                        })
+                        .setNegativeButton("Close", null)
+                        .show();
+            }
+        });
+        svcCard.addView(reportBtn, marginTop(dp(8)));
+
         // 2. Apps & Floating Windows Card
         LinearLayout appsCard = addCard(root, "APPS & FLOATING WINDOWS");
         pinnedSummary = makeBody("");
         appsCard.addView(pinnedSummary);
 
-        TextView manageAppsBtn = makeButton("Manage Pinned Apps & Hide Recents", accentColor);
+        TextView manageAppsBtn = makeButton("Pinned, Recents & No-Panel Apps", accentColor);
         manageAppsBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
