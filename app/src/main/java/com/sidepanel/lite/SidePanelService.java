@@ -259,14 +259,12 @@ public final class SidePanelService extends AccessibilityService {
     }
 
     private void safeRemoveView(View v) {
-        if (v != null && wm != null) {
-            try {
-                if (v.isAttachedToWindow()) {
-                    wm.removeViewImmediate(v);
-                }
-            } catch (Throwable ignored) {
-                try { wm.removeView(v); } catch (Throwable ignored2) {}
-            }
+        if (v == null || wm == null) return;
+        // Don't check isAttachedToWindow(): it is still false just after addView(), so fast
+        // slider changes left old bars on screen that could never be removed.
+        try {
+            wm.removeViewImmediate(v);
+        } catch (Throwable ignored) {
         }
     }
 
