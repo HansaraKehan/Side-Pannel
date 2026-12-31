@@ -237,7 +237,7 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshDynamicStates() {
-        boolean active = SidePanelService.isRunning();
+        boolean active = SidePanelService.isRunning(this);
         statusBadge.setText(active ? "ACTIVE" : "OFF");
         statusBadge.setTextColor(active ? 0xFFFFFFFF : 0xFFA1A1AA);
         statusBadge.setBackgroundColor(active ? accentColor : 0xFF2A2A2A);

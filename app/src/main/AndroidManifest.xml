@@ -51,6 +51,7 @@
 
         <service
             android:name=".SidePanelService"
+            android:process=":panel"
             android:exported="false"
             android:stopWithTask="false"
             android:label="@string/app_name"

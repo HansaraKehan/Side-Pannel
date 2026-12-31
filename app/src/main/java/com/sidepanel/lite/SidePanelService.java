@@ -1,7 +1,9 @@
 package com.sidepanel.lite;
 
 import android.accessibilityservice.AccessibilityService;
+import android.app.ActivityManager;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -13,6 +15,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
@@ -55,7 +58,25 @@ import java.util.concurrent.Executors;
 public final class SidePanelService extends AccessibilityService {
 
     private static volatile boolean sRunning = false;
-    public static boolean isRunning() { return sRunning; }
+
+    /** Called from the settings screen, which runs in a different process from this service. */
+    public static boolean isRunning(Context c) {
+        ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+        List<ActivityManager.RunningAppProcessInfo> procs = am.getRunningAppProcesses();
+        String enabled = Settings.Secure.getString(c.getContentResolver(),
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        if (procs == null || enabled == null) return false;
+        ComponentName me = new ComponentName(c, SidePanelService.class);
+        boolean isEnabled = false;
+        for (String entry : enabled.split(":")) {
+            if (me.equals(ComponentName.unflattenFromString(entry))) isEnabled = true;
+        }
+        if (!isEnabled) return false;
+        for (ActivityManager.RunningAppProcessInfo p : procs) {
+            if ((c.getPackageName() + ":panel").equals(p.processName)) return true;
+        }
+        return false;
+    }
 
     private WindowManager wm;
     private Handler mainHandler;
@@ -76,6 +97,7 @@ public final class SidePanelService extends AccessibilityService {
         @Override
         public void onReceive(Context context, Intent intent) {
             if (intent != null && Prefs.ACTION_RELOAD.equals(intent.getAction())) {
+                if (!Prefs.isMoreAppsEnabled(context)) AppInfoCache.clearCache();
                 rebuildHandle();
                 if (panelOpen) closePanel();
                 if (drawerOpen) closeAppDrawer();
