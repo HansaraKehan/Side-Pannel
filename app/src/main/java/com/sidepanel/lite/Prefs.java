@@ -33,6 +33,7 @@ public final class Prefs {
     private static final String KEY_RECENT_ENABLED = "recent_enabled";
     private static final String KEY_RECENT_COUNT = "recent_count";
     private static final String KEY_RECENT_USE_FLOAT_RULE = "recent_use_float_rule";
+    private static final String KEY_MORE_APPS_ENABLED = "more_apps_enabled";
     private static final String KEY_PINNED_APPS = "pinned_apps";
     private static final String KEY_ACCENT_COLOR = "accent_color";
 
@@ -41,9 +42,16 @@ public final class Prefs {
     }
 
     public static void notifyReload(Context c) {
-        Intent i = new Intent(ACTION_RELOAD);
-        i.setPackage(c.getPackageName());
-        c.sendBroadcast(i);
+        try {
+            Intent i = new Intent(ACTION_RELOAD);
+            i.setPackage(c.getPackageName());
+            c.sendBroadcast(i);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static int opaque(int color) {
+        return 0xFF000000 | (color & 0x00FFFFFF);
     }
 
     public static int getEdge(Context c) { return sp(c).getInt(KEY_EDGE, EDGE_RIGHT); }
@@ -52,8 +60,8 @@ public final class Prefs {
     public static int getTriggerMode(Context c) { return sp(c).getInt(KEY_TRIGGER, TRIGGER_BOTH); }
     public static void setTriggerMode(Context c, int v) { sp(c).edit().putInt(KEY_TRIGGER, v).apply(); notifyReload(c); }
 
-    public static int getBarWidthDp(Context c) { return sp(c).getInt(KEY_BAR_WIDTH_DP, 7); }
-    public static void setBarWidthDp(Context c, int v) { sp(c).edit().putInt(KEY_BAR_WIDTH_DP, clamp(v, 3, 28)).apply(); notifyReload(c); }
+    public static int getBarWidthDp(Context c) { return sp(c).getInt(KEY_BAR_WIDTH_DP, 8); }
+    public static void setBarWidthDp(Context c, int v) { sp(c).edit().putInt(KEY_BAR_WIDTH_DP, clamp(v, 4, 28)).apply(); notifyReload(c); }
 
     public static int getBarHeightDp(Context c) { return sp(c).getInt(KEY_BAR_HEIGHT_DP, 110); }
     public static void setBarHeightDp(Context c, int v) { sp(c).edit().putInt(KEY_BAR_HEIGHT_DP, clamp(v, 40, 320)).apply(); notifyReload(c); }
@@ -61,8 +69,8 @@ public final class Prefs {
     public static int getBarPosPct(Context c) { return sp(c).getInt(KEY_BAR_POS_PCT, 50); }
     public static void setBarPosPct(Context c, int v) { sp(c).edit().putInt(KEY_BAR_POS_PCT, clamp(v, 5, 95)).apply(); notifyReload(c); }
 
-    public static int getBarColor(Context c) { return sp(c).getInt(KEY_BAR_COLOR, 0xCC0D9488); }
-    public static void setBarColor(Context c, int v) { sp(c).edit().putInt(KEY_BAR_COLOR, v).apply(); notifyReload(c); }
+    public static int getBarColor(Context c) { return opaque(sp(c).getInt(KEY_BAR_COLOR, 0xFF0D9488)); }
+    public static void setBarColor(Context c, int v) { sp(c).edit().putInt(KEY_BAR_COLOR, opaque(v)).apply(); notifyReload(c); }
 
     public static int getPanelWidthDp(Context c) { return sp(c).getInt(KEY_PANEL_WIDTH_DP, 156); }
     public static void setPanelWidthDp(Context c, int v) { sp(c).edit().putInt(KEY_PANEL_WIDTH_DP, clamp(v, 112, 260)).apply(); notifyReload(c); }
@@ -70,8 +78,8 @@ public final class Prefs {
     public static int getPanelMaxHeightPct(Context c) { return sp(c).getInt(KEY_PANEL_MAX_HEIGHT_PCT, 68); }
     public static void setPanelMaxHeightPct(Context c, int v) { sp(c).edit().putInt(KEY_PANEL_MAX_HEIGHT_PCT, clamp(v, 30, 92)).apply(); notifyReload(c); }
 
-    public static int getPanelColor(Context c) { return sp(c).getInt(KEY_PANEL_COLOR, 0xE61C1C1C); }
-    public static void setPanelColor(Context c, int v) { sp(c).edit().putInt(KEY_PANEL_COLOR, v).apply(); notifyReload(c); }
+    public static int getPanelColor(Context c) { return opaque(sp(c).getInt(KEY_PANEL_COLOR, 0xFF1C1C1C)); }
+    public static void setPanelColor(Context c, int v) { sp(c).edit().putInt(KEY_PANEL_COLOR, opaque(v)).apply(); notifyReload(c); }
 
     public static int getIconSizeDp(Context c) { return sp(c).getInt(KEY_ICON_SIZE_DP, 44); }
     public static void setIconSizeDp(Context c, int v) { sp(c).edit().putInt(KEY_ICON_SIZE_DP, clamp(v, 28, 68)).apply(); notifyReload(c); }
@@ -88,8 +96,11 @@ public final class Prefs {
     public static boolean isRecentUseFloatRule(Context c) { return sp(c).getBoolean(KEY_RECENT_USE_FLOAT_RULE, true); }
     public static void setRecentUseFloatRule(Context c, boolean v) { sp(c).edit().putBoolean(KEY_RECENT_USE_FLOAT_RULE, v).apply(); notifyReload(c); }
 
-    public static int getAccentColor(Context c) { return sp(c).getInt(KEY_ACCENT_COLOR, 0xFF0D9488); }
-    public static void setAccentColor(Context c, int v) { sp(c).edit().putInt(KEY_ACCENT_COLOR, 0xFF000000 | (v & 0x00FFFFFF)).apply(); notifyReload(c); }
+    public static boolean isMoreAppsEnabled(Context c) { return sp(c).getBoolean(KEY_MORE_APPS_ENABLED, true); }
+    public static void setMoreAppsEnabled(Context c, boolean v) { sp(c).edit().putBoolean(KEY_MORE_APPS_ENABLED, v).apply(); notifyReload(c); }
+
+    public static int getAccentColor(Context c) { return opaque(sp(c).getInt(KEY_ACCENT_COLOR, 0xFF0D9488)); }
+    public static void setAccentColor(Context c, int v) { sp(c).edit().putInt(KEY_ACCENT_COLOR, opaque(v)).apply(); notifyReload(c); }
 
     public static List<PinnedApp> getPinnedApps(Context c) {
         List<PinnedApp> list = new ArrayList<>();

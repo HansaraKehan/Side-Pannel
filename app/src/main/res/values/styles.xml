@@ -6,13 +6,8 @@
         <item name="android:navigationBarColor">#141414</item>
     </style>
 
-    <style name="ProxyTheme" parent="android:Theme.Translucent.NoTitleBar">
-        <item name="android:windowIsTranslucent">true</item>
-        <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:windowContentOverlay">@null</item>
-        <item name="android:windowNoTitle">true</item>
-        <item name="android:windowIsFloating">true</item>
-        <item name="android:backgroundDimEnabled">false</item>
+    <!-- No-display instant proxy theme for MIUI floating launch; never draws a frame -->
+    <style name="ProxyTheme" parent="android:Theme.NoDisplay">
         <item name="android:windowAnimationStyle">@null</item>
     </style>
 </resources>

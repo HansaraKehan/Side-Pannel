@@ -29,6 +29,11 @@ public final class AppInfoCache {
     private static final Map<String, Bitmap> ICON_CACHE = new HashMap<>();
     private static final Map<String, String> LABEL_CACHE = new HashMap<>();
 
+    public static synchronized void clearCache() {
+        ICON_CACHE.clear();
+        LABEL_CACHE.clear();
+    }
+
     public static synchronized Bitmap getIcon(Context ctx, String pkg, int sizePx) {
         String key = pkg + "_" + sizePx;
         Bitmap cached = ICON_CACHE.get(key);
@@ -37,7 +42,7 @@ public final class AppInfoCache {
         try {
             Drawable d = ctx.getPackageManager().getApplicationIcon(pkg);
             Bitmap bmp = drawableToBitmap(d, sizePx);
-            if (ICON_CACHE.size() > 80) {
+            if (ICON_CACHE.size() > 140) {
                 ICON_CACHE.clear();
             }
             ICON_CACHE.put(key, bmp);
@@ -62,30 +67,36 @@ public final class AppInfoCache {
     }
 
     public static List<AppEntry> loadLaunchableApps(Context ctx) {
-        PackageManager pm = ctx.getPackageManager();
-        Intent main = new Intent(Intent.ACTION_MAIN, null);
-        main.addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> infos = pm.queryIntentActivities(main, 0);
-        Map<String, AppEntry> seen = new HashMap<>();
-        String selfPkg = ctx.getPackageName();
+        List<AppEntry> result = new ArrayList<>();
+        try {
+            PackageManager pm = ctx.getPackageManager();
+            Intent main = new Intent(Intent.ACTION_MAIN, null);
+            main.addCategory(Intent.CATEGORY_LAUNCHER);
+            List<ResolveInfo> infos = pm.queryIntentActivities(main, 0);
+            Map<String, AppEntry> seen = new HashMap<>();
+            String selfPkg = ctx.getPackageName();
 
-        for (ResolveInfo ri : infos) {
-            if (ri.activityInfo == null) continue;
-            String pkg = ri.activityInfo.packageName;
-            if (pkg == null || pkg.equals(selfPkg) || seen.containsKey(pkg)) continue;
-            CharSequence cs = ri.loadLabel(pm);
-            String label = cs != null ? cs.toString() : pkg;
-            LABEL_CACHE.put(pkg, label);
-            seen.put(pkg, new AppEntry(pkg, label));
-        }
-
-        List<AppEntry> result = new ArrayList<>(seen.values());
-        Collections.sort(result, new Comparator<AppEntry>() {
-            @Override
-            public int compare(AppEntry a, AppEntry b) {
-                return a.label.compareToIgnoreCase(b.label);
+            for (ResolveInfo ri : infos) {
+                if (ri.activityInfo == null) continue;
+                String pkg = ri.activityInfo.packageName;
+                if (pkg == null || pkg.equals(selfPkg) || seen.containsKey(pkg)) continue;
+                CharSequence cs = ri.loadLabel(pm);
+                String label = cs != null ? cs.toString() : pkg;
+                synchronized (AppInfoCache.class) {
+                    LABEL_CACHE.put(pkg, label);
+                }
+                seen.put(pkg, new AppEntry(pkg, label));
             }
-        });
+
+            result.addAll(seen.values());
+            Collections.sort(result, new Comparator<AppEntry>() {
+                @Override
+                public int compare(AppEntry a, AppEntry b) {
+                    return a.label.compareToIgnoreCase(b.label);
+                }
+            });
+        } catch (Throwable ignored) {
+        }
         return result;
     }
 
@@ -102,7 +113,7 @@ public final class AppInfoCache {
         int s = Math.max(24, sizePx);
         if (d instanceof BitmapDrawable) {
             Bitmap b = ((BitmapDrawable) d).getBitmap();
-            if (b != null) {
+            if (b != null && !b.isRecycled()) {
                 if (b.getWidth() == s && b.getHeight() == s) return b;
                 return Bitmap.createScaledBitmap(b, s, s, true);
             }

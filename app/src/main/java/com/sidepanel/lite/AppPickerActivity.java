@@ -47,7 +47,6 @@ public final class AppPickerActivity extends Activity {
         root.setBackgroundColor(0xFF141414);
         setContentView(root);
 
-        // Top bar
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -69,27 +68,25 @@ public final class AppPickerActivity extends Activity {
         title.setText("Pinned Apps & Floating Mode");
         title.setTextColor(0xFFF4F4F5);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        topBar.addView(title, tLp);
+        topBar.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         final TextView filterBtn = new TextView(this);
         filterBtn.setText("Pinned");
         filterBtn.setTextColor(0xFFE4E4E7);
         filterBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         filterBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
-        filterBtn.setBackground(pillBg(0xFF2A2A2A, 0xFF3F3F46));
+        filterBtn.setBackground(boxBg(0xFF2A2A2A, 0xFF3F3F46));
         filterBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 showPinnedOnly = !showPinnedOnly;
-                filterBtn.setBackground(pillBg(showPinnedOnly ? accentColor : 0xFF2A2A2A,
+                filterBtn.setBackground(boxBg(showPinnedOnly ? accentColor : 0xFF2A2A2A,
                         showPinnedOnly ? accentColor : 0xFF3F3F46));
                 applyFilter();
             }
         });
         topBar.addView(filterBtn);
 
-        // Helper hint
         TextView hint = new TextView(this);
         hint.setText("Tap an app to pin/unpin. Toggle 'Float' to open as a MIUI floating window. Hold & drag icons directly inside the side panel (or use ↑↓ here) to reorder.");
         hint.setTextColor(0xFFA1A1AA);
@@ -97,14 +94,13 @@ public final class AppPickerActivity extends Activity {
         hint.setPadding(dp(16), dp(10), dp(16), dp(6));
         root.addView(hint);
 
-        // Search input
         EditText search = new EditText(this);
         search.setHint("Search apps...");
         search.setHintTextColor(0xFF71717A);
         search.setTextColor(0xFFF4F4F5);
         search.setSingleLine(true);
         search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        search.setBackground(pillBg(0xFF1F1F1F, 0xFF333333));
+        search.setBackground(boxBg(0xFF1F1F1F, 0xFF333333));
         search.setPadding(dp(12), dp(10), dp(12), dp(10));
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -130,7 +126,6 @@ public final class AppPickerActivity extends Activity {
         root.addView(listView, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Load installed apps off UI thread
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -138,6 +133,7 @@ public final class AppPickerActivity extends Activity {
                 new Handler(Looper.getMainLooper()).post(new Runnable() {
                     @Override
                     public void run() {
+                        if (isFinishing() || isDestroyed()) return;
                         allApps.clear();
                         allApps.addAll(loaded);
                         applyFilter();
@@ -163,7 +159,6 @@ public final class AppPickerActivity extends Activity {
                 }
             }
         } else {
-            // Show pinned apps first in their exact custom order, then unpinned apps alphabetically
             for (PinnedApp pa : pinnedApps) {
                 String label = AppInfoCache.getLabel(this, pa.packageName);
                 if (currentQuery.isEmpty() || label.toLowerCase().contains(currentQuery)
@@ -228,10 +223,8 @@ public final class AppPickerActivity extends Activity {
             row.addView(textCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
             if (pinned != null) {
-                // Reorder up / down buttons
                 final int idx = pinnedApps.indexOf(pinned);
-                TextView up = makeMiniBtn("↑");
-                up.setAlpha(idx > 0 ? 1f : 0.3f);
+                TextView up = makeMiniBtn("↑", idx > 0);
                 up.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -246,8 +239,7 @@ public final class AppPickerActivity extends Activity {
                 uLp.rightMargin = dp(4);
                 row.addView(up, uLp);
 
-                TextView down = makeMiniBtn("↓");
-                down.setAlpha(idx < pinnedApps.size() - 1 ? 1f : 0.3f);
+                TextView down = makeMiniBtn("↓", idx < pinnedApps.size() - 1);
                 down.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -262,13 +254,12 @@ public final class AppPickerActivity extends Activity {
                 dLp.rightMargin = dp(8);
                 row.addView(down, dLp);
 
-                // Floating window toggle chip
                 TextView floatChip = new TextView(AppPickerActivity.this);
                 floatChip.setText(pinned.openFloating ? "Float ✓" : "Normal");
                 floatChip.setTextColor(pinned.openFloating ? 0xFFFFFFFF : 0xFFA1A1AA);
                 floatChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
                 floatChip.setPadding(dp(10), dp(6), dp(10), dp(6));
-                floatChip.setBackground(pillBg(pinned.openFloating ? accentColor : 0xFF262626,
+                floatChip.setBackground(boxBg(pinned.openFloating ? accentColor : 0xFF262626,
                         pinned.openFloating ? accentColor : 0xFF3F3F46));
                 floatChip.setOnClickListener(new View.OnClickListener() {
                     @Override
@@ -296,20 +287,19 @@ public final class AppPickerActivity extends Activity {
         }
     }
 
-    private TextView makeMiniBtn(String txt) {
+    private TextView makeMiniBtn(String txt, boolean enabled) {
         TextView tv = new TextView(this);
         tv.setText(txt);
-        tv.setTextColor(0xFFE4E4E7);
+        tv.setTextColor(enabled ? 0xFFE4E4E7 : 0xFF52525B);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         tv.setGravity(Gravity.CENTER);
-        tv.setBackground(pillBg(0xFF262626, 0xFF3F3F46));
+        tv.setBackground(boxBg(0xFF262626, 0xFF3F3F46));
         return tv;
     }
 
-    private GradientDrawable pillBg(int fill, int stroke) {
+    private GradientDrawable boxBg(int fill, int stroke) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(fill);
-        d.setCornerRadius(dp(8));
         d.setStroke(dp(1), stroke);
         return d;
     }

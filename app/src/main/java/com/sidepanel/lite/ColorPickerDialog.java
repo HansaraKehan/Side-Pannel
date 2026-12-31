@@ -16,20 +16,23 @@ import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
+/**
+ * Pure-Java opaque RGB color picker (no alpha channel to keep GPU composition zero-blend).
+ */
 public final class ColorPickerDialog {
 
     public interface OnColorPicked {
-        void onPicked(int argb);
+        void onPicked(int rgbOpaque);
     }
 
     private static final int[] PRESETS = new int[] {
-        0xE61C1C1C, 0xCC0D9488, 0xE6141414, 0xCC262626,
-        0xE6F4F4F5, 0xCC14B8A6, 0xCC22C55E, 0xCCF59E0B,
-        0xCCEF4444, 0xCCA855F7, 0xCCEC4899, 0xCC737373
+        0xFF1C1C1C, 0xFF0D9488, 0xFF141414, 0xFF262626,
+        0xFFF4F4F5, 0xFF14B8A6, 0xFF22C55E, 0xFFF59E0B,
+        0xFFEF4444, 0xFFA855F7, 0xFFEC4899, 0xFF737373
     };
 
-    public static void show(Context ctx, String title, int initialColor, final boolean allowAlpha, final OnColorPicked callback) {
-        final int[] colorState = new int[] { allowAlpha ? initialColor : (0xFF000000 | (initialColor & 0x00FFFFFF)) };
+    public static void show(Context ctx, String title, int initialColor, final OnColorPicked callback) {
+        final int[] colorState = new int[] { 0xFF000000 | (initialColor & 0x00FFFFFF) };
         final boolean[] updatingHex = new boolean[] { false };
 
         ScrollView scroll = new ScrollView(ctx);
@@ -41,7 +44,6 @@ public final class ColorPickerDialog {
         root.setPadding(pad, pad, pad, pad);
         scroll.addView(root);
 
-        // Preview bar + hex input
         LinearLayout topRow = new LinearLayout(ctx);
         topRow.setOrientation(LinearLayout.HORIZONTAL);
         topRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -56,20 +58,17 @@ public final class ColorPickerDialog {
         final EditText hexInput = new EditText(ctx);
         hexInput.setTextColor(0xFFF4F4F5);
         hexInput.setHintTextColor(0xFF737373);
-        hexInput.setHint(allowAlpha ? "#AARRGGBB" : "#RRGGBB");
+        hexInput.setHint("#RRGGBB");
         hexInput.setSingleLine(true);
         hexInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         GradientDrawable hexBg = new GradientDrawable();
         hexBg.setColor(0xFF262626);
-        hexBg.setCornerRadius(dp(ctx, 8));
         hexBg.setStroke(dp(ctx, 1), 0xFF3A3A3A);
         hexInput.setBackground(hexBg);
         hexInput.setPadding(dp(ctx, 10), dp(ctx, 8), dp(ctx, 10), dp(ctx, 8));
-        LinearLayout.LayoutParams hexLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        hexInput.setLayoutParams(hexLp);
+        hexInput.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         topRow.addView(hexInput);
 
-        // Swatches (2 rows of 6)
         LinearLayout swContainer = new LinearLayout(ctx);
         swContainer.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams swcLp = new LinearLayout.LayoutParams(
@@ -78,8 +77,8 @@ public final class ColorPickerDialog {
         swContainer.setLayoutParams(swcLp);
         root.addView(swContainer);
 
-        final SeekBar[] bars = new SeekBar[4];
-        final TextView[] labels = new TextView[4];
+        final SeekBar[] bars = new SeekBar[3];
+        final TextView[] labels = new TextView[3];
 
         final Runnable refreshUi = new Runnable() {
             @Override
@@ -87,27 +86,22 @@ public final class ColorPickerDialog {
                 int c = colorState[0];
                 GradientDrawable d = new GradientDrawable();
                 d.setColor(c);
-                d.setCornerRadius(dp(ctx, 8));
                 d.setStroke(dp(ctx, 1), 0xFF525252);
                 preview.setBackground(d);
 
                 if (!updatingHex[0]) {
                     updatingHex[0] = true;
-                    String h = allowAlpha
-                            ? String.format("#%08X", c)
-                            : String.format("#%06X", (0x00FFFFFF & c));
+                    String h = String.format("#%06X", (0x00FFFFFF & c));
                     hexInput.setText(h);
                     hexInput.setSelection(h.length());
                     updatingHex[0] = false;
                 }
-                int a = Color.alpha(c);
                 int r = Color.red(c);
                 int g = Color.green(c);
                 int b = Color.blue(c);
-                if (bars[0] != null) { bars[0].setProgress(a); labels[0].setText("Opacity: " + Math.round(a * 100f / 255f) + "%"); }
-                bars[1].setProgress(r); labels[1].setText("Red: " + r);
-                bars[2].setProgress(g); labels[2].setText("Green: " + g);
-                bars[3].setProgress(b); labels[3].setText("Blue: " + b);
+                bars[0].setProgress(r); labels[0].setText("Red: " + r);
+                bars[1].setProgress(g); labels[1].setText("Green: " + g);
+                bars[2].setProgress(b); labels[2].setText("Blue: " + b);
             }
         };
 
@@ -121,14 +115,13 @@ public final class ColorPickerDialog {
             swContainer.addView(swRow);
 
             for (int col = 0; col < 6; col++) {
-                final int preset = allowAlpha ? PRESETS[row * 6 + col] : (0xFF000000 | (PRESETS[row * 6 + col] & 0x00FFFFFF));
+                final int preset = PRESETS[row * 6 + col];
                 View swatch = new View(ctx);
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(ctx, 30), 1f);
                 lp.rightMargin = (col < 5) ? dp(ctx, 6) : 0;
                 swatch.setLayoutParams(lp);
                 GradientDrawable gd = new GradientDrawable();
                 gd.setColor(preset);
-                gd.setCornerRadius(dp(ctx, 6));
                 gd.setStroke(dp(ctx, 1), 0xFF525252);
                 swatch.setBackground(gd);
                 swatch.setOnClickListener(new View.OnClickListener() {
@@ -142,8 +135,7 @@ public final class ColorPickerDialog {
             }
         }
 
-        // Sliders
-        for (int idx = allowAlpha ? 0 : 1; idx < 4; idx++) {
+        for (int idx = 0; idx < 3; idx++) {
             final int channel = idx;
             TextView tv = new TextView(ctx);
             tv.setTextColor(0xFFD4D4D8);
@@ -164,11 +156,10 @@ public final class ColorPickerDialog {
                 @Override
                 public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                     if (!fromUser) return;
-                    int a = allowAlpha ? (channel == 0 ? progress : Color.alpha(colorState[0])) : 255;
-                    int r = channel == 1 ? progress : Color.red(colorState[0]);
-                    int g = channel == 2 ? progress : Color.green(colorState[0]);
-                    int b = channel == 3 ? progress : Color.blue(colorState[0]);
-                    colorState[0] = Color.argb(a, r, g, b);
+                    int r = channel == 0 ? progress : Color.red(colorState[0]);
+                    int g = channel == 1 ? progress : Color.green(colorState[0]);
+                    int b = channel == 2 ? progress : Color.blue(colorState[0]);
+                    colorState[0] = Color.rgb(r, g, b);
                     refreshUi.run();
                 }
                 @Override public void onStartTrackingTouch(SeekBar seekBar) {}
@@ -184,11 +175,9 @@ public final class ColorPickerDialog {
                 if (updatingHex[0]) return;
                 String txt = s.toString().trim();
                 if (!txt.startsWith("#")) txt = "#" + txt;
-                if (txt.length() == 7 || (allowAlpha && txt.length() == 9)) {
+                if (txt.length() == 7) {
                     try {
-                        int parsed = Color.parseColor(txt);
-                        if (!allowAlpha) parsed = 0xFF000000 | (parsed & 0x00FFFFFF);
-                        colorState[0] = parsed;
+                        colorState[0] = 0xFF000000 | (Color.parseColor(txt) & 0x00FFFFFF);
                         updatingHex[0] = true;
                         refreshUi.run();
                         updatingHex[0] = false;
@@ -200,7 +189,7 @@ public final class ColorPickerDialog {
 
         refreshUi.run();
 
-        AlertDialog dialog = new AlertDialog.Builder(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new AlertDialog.Builder(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(title)
                 .setView(scroll)
                 .setPositiveButton("Apply", new DialogInterface.OnClickListener() {
@@ -210,8 +199,7 @@ public final class ColorPickerDialog {
                     }
                 })
                 .setNegativeButton("Cancel", null)
-                .create();
-        dialog.show();
+                .show();
     }
 
     private static int dp(Context ctx, int dp) {

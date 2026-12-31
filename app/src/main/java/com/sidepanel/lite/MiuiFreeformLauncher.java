@@ -10,11 +10,6 @@ import java.lang.reflect.Method;
 
 /**
  * Launches apps either normally or as native MIUI 12.5 Enhanced (Android 11) floating windows.
- *
- * On MIUI 12.5 / HyperOS, calling startActivity from an AccessibilityService directly gets
- * downgraded to fullscreen. Launching via a transparent Activity context (FloatingProxyActivity)
- * and calling android.util.MiuiMultiWindowUtils.getActivityOptions(...) opens MIUI's native
- * scaled floating window without Root or Shizuku.
  */
 public final class MiuiFreeformLauncher {
 
@@ -44,40 +39,40 @@ public final class MiuiFreeformLauncher {
         }
     }
 
-    /**
-     * Must be called from an Activity context (FloatingProxyActivity).
-     */
     public static boolean launchFloatingFromActivity(Context activityCtx, String packageName, boolean wasForeground) {
-        Intent target = activityCtx.getPackageManager().getLaunchIntentForPackage(packageName);
-        if (target == null) return false;
+        try {
+            Intent target = activityCtx.getPackageManager().getLaunchIntentForPackage(packageName);
+            if (target == null) return false;
 
-        if (wasForeground) {
-            target.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
-        } else {
-            target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        }
+            if (wasForeground) {
+                target.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            } else {
+                target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
 
-        // 1. Try native MIUI 12.5 / HyperOS ActivityOptions (scaled floating window)
-        Bundle miuiOpts = buildMiuiFreeformBundle(activityCtx, packageName);
-        if (miuiOpts != null && !miuiOpts.isEmpty()) {
+            // 1. Native MIUI 12.5 / HyperOS ActivityOptions (scaled floating window)
+            Bundle miuiOpts = buildMiuiFreeformBundle(activityCtx, packageName);
+            if (miuiOpts != null && !miuiOpts.isEmpty()) {
+                try {
+                    activityCtx.startActivity(target, miuiOpts);
+                    return true;
+                } catch (Throwable ignored) {
+                }
+            }
+
+            // 2. Fallback: AOSP Android 11 Freeform Windowing Mode
             try {
-                activityCtx.startActivity(target, miuiOpts);
+                Bundle aospOpts = buildAospFreeformBundle(activityCtx);
+                target.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
+                activityCtx.startActivity(target, aospOpts);
                 return true;
             } catch (Throwable ignored) {
             }
-        }
 
-        // 2. Fallback: AOSP Android 11 Freeform Windowing Mode (requires "Enable freeform windows" in Developer Options)
-        try {
-            Bundle aospOpts = buildAospFreeformBundle(activityCtx);
-            target.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
-            activityCtx.startActivity(target, aospOpts);
-            return true;
+            // 3. Last resort: open normally
+            launchNormal(activityCtx, packageName);
         } catch (Throwable ignored) {
         }
-
-        // 3. Last resort: open normally
-        launchNormal(activityCtx, packageName);
         return false;
     }
 
@@ -95,7 +90,6 @@ public final class MiuiFreeformLauncher {
     }
 
     private static Bundle buildMiuiFreeformBundle(Context ctx, String pkg) {
-        // Probe order covers MIUI 12.5 Enhanced (Android 11) through HyperOS
         String[] classes = new String[] { CLASS_MIUI_UTILS, CLASS_MIUI_FREEFORM_MGR };
         for (String clsName : classes) {
             Bundle b = invoke4Arg(clsName, ctx, pkg);

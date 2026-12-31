@@ -51,7 +51,6 @@ public final class MainActivity extends Activity {
         root.setPadding(pad, dp(18), pad, dp(28));
         scroll.addView(root);
 
-        // Header
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -66,7 +65,7 @@ public final class MainActivity extends Activity {
         titleBox.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("2-column edge panel · Zero overlay notification");
+        subtitle.setText("Opaque 2-column panel · Minimal GPU load");
         subtitle.setTextColor(0xFFA1A1AA);
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         titleBox.addView(subtitle);
@@ -77,9 +76,9 @@ public final class MainActivity extends Activity {
         statusBadge.setPadding(dp(10), dp(5), dp(10), dp(5));
         header.addView(statusBadge);
 
-        // 1. Service & Permissions Card
+        // 1. Service Card
         LinearLayout svcCard = addCard(root, "SERVICE (NO OVERLAY NOTIFICATION)");
-        TextView svcInfo = makeBody("Uses Accessibility Overlay instead of Draw Over Other Apps, so Android never shows the persistent \"Displaying over other apps\" notification.");
+        TextView svcInfo = makeBody("Uses solid opaque Accessibility Overlays (PixelFormat.OPAQUE) with no full-screen scrim, no transparency blending, and no persistent \"Displaying over other apps\" notification.");
         svcCard.addView(svcInfo);
 
         TextView openAccBtn = makeButton("Enable SidePanel Service", accentColor);
@@ -121,6 +120,14 @@ public final class MainActivity extends Activity {
             @Override public void onChange(boolean v) { Prefs.setRecentUseFloatRule(MainActivity.this, v); }
         });
 
+        addSwitchRow(appsCard, "More Apps Drawer Button", Prefs.isMoreAppsEnabled(this), new OnBoolChange() {
+            @Override
+            public void onChange(boolean v) {
+                Prefs.setMoreAppsEnabled(MainActivity.this, v);
+                if (!v) AppInfoCache.clearCache();
+            }
+        });
+
         // 3. Side Bar Card
         LinearLayout barCard = addCard(root, "SIDE BAR TRIGGER & POSITION");
         addSegmentedRow(barCard, "Open Panel On",
@@ -141,7 +148,7 @@ public final class MainActivity extends Activity {
             @Override public void onChange(int v) { Prefs.setBarPosPct(MainActivity.this, v); }
         });
 
-        addSliderRow(barCard, "Bar Width (Thickness)", 3, 28, Prefs.getBarWidthDp(this), " dp", new OnIntChange() {
+        addSliderRow(barCard, "Bar Width (Thickness)", 4, 28, Prefs.getBarWidthDp(this), " dp", new OnIntChange() {
             @Override public void onChange(int v) { Prefs.setBarWidthDp(MainActivity.this, v); }
         });
 
@@ -167,28 +174,28 @@ public final class MainActivity extends Activity {
             @Override public void onChange(boolean v) { Prefs.setShowLabels(MainActivity.this, v); }
         });
 
-        // 5. Colors Card
-        LinearLayout colorCard = addCard(root, "COLORS");
-        panelColorSwatch = addColorRow(colorCard, "Panel Color & Opacity", Prefs.getPanelColor(this), true, new ColorPickerDialog.OnColorPicked() {
+        // 5. Solid Colors Card
+        LinearLayout colorCard = addCard(root, "COLORS (100% OPAQUE)");
+        panelColorSwatch = addColorRow(colorCard, "Panel Color", Prefs.getPanelColor(this), new ColorPickerDialog.OnColorPicked() {
             @Override
-            public void onPicked(int argb) {
-                Prefs.setPanelColor(MainActivity.this, argb);
-                setSwatchBg(panelColorSwatch, argb);
+            public void onPicked(int rgb) {
+                Prefs.setPanelColor(MainActivity.this, rgb);
+                setSwatchBg(panelColorSwatch, rgb);
             }
         });
 
-        barColorSwatch = addColorRow(colorCard, "Side Bar Color & Opacity", Prefs.getBarColor(this), true, new ColorPickerDialog.OnColorPicked() {
+        barColorSwatch = addColorRow(colorCard, "Side Bar Color", Prefs.getBarColor(this), new ColorPickerDialog.OnColorPicked() {
             @Override
-            public void onPicked(int argb) {
-                Prefs.setBarColor(MainActivity.this, argb);
-                setSwatchBg(barColorSwatch, argb);
+            public void onPicked(int rgb) {
+                Prefs.setBarColor(MainActivity.this, rgb);
+                setSwatchBg(barColorSwatch, rgb);
             }
         });
 
-        accentColorSwatch = addColorRow(colorCard, "App Accent Color", Prefs.getAccentColor(this), false, new ColorPickerDialog.OnColorPicked() {
+        accentColorSwatch = addColorRow(colorCard, "App Accent Color", Prefs.getAccentColor(this), new ColorPickerDialog.OnColorPicked() {
             @Override
-            public void onPicked(int argb) {
-                Prefs.setAccentColor(MainActivity.this, argb);
+            public void onPicked(int rgb) {
+                Prefs.setAccentColor(MainActivity.this, rgb);
                 buildUi();
                 refreshDynamicStates();
             }
@@ -198,7 +205,7 @@ public final class MainActivity extends Activity {
         LinearLayout miuiCard = addCard(root, "MIUI 12.5 ENHANCED (ANDROID 11)");
         boolean miuiApi = MiuiFreeformLauncher.isMiuiFreeformApiAvailable();
         TextView miuiStatus = makeBody(miuiApi
-                ? "MIUI Freeform API detected. Pinned apps marked 'Float' will launch as native scaled MIUI floating windows without Root or Shizuku.\n\nRecommended MIUI settings: enable Autostart and set Battery Saver to 'No restrictions' so MIUI doesn't kill the side bar."
+                ? "MIUI Freeform API detected. Pinned apps marked 'Float' (or held in More Apps) launch as native scaled MIUI floating windows without Root or Shizuku.\n\nRecommended MIUI settings: enable Autostart and set Battery Saver to 'No restrictions' so MIUI doesn't kill the side bar."
                 : "Standard Android mode detected (MIUI API not present on this ROM). Floating apps will use Android Freeform mode (enable 'Enable freeform windows' in Developer Options).");
         miuiCard.addView(miuiStatus);
 
@@ -233,15 +240,12 @@ public final class MainActivity extends Activity {
         boolean active = SidePanelService.isRunning();
         statusBadge.setText(active ? "ACTIVE" : "OFF");
         statusBadge.setTextColor(active ? 0xFFFFFFFF : 0xFFA1A1AA);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(active ? accentColor : 0xFF2A2A2A);
-        bg.setCornerRadius(dp(12));
-        statusBadge.setBackground(bg);
+        statusBadge.setBackgroundColor(active ? accentColor : 0xFF2A2A2A);
 
         java.util.List<PinnedApp> pinned = Prefs.getPinnedApps(this);
         int floatCount = 0;
         for (PinnedApp a : pinned) if (a.openFloating) floatCount++;
-        pinnedSummary.setText(pinned.size() + " pinned apps (" + floatCount + " open in floating window). Hold & drag icons inside the side panel to rearrange.");
+        pinnedSummary.setText(pinned.size() + " pinned apps (" + floatCount + " floating). Use 'More Apps' at the bottom of the panel for the floating app drawer (tap = normal, hold = floating).");
     }
 
     private void openMiuiAutostart() {
@@ -256,10 +260,6 @@ public final class MainActivity extends Activity {
             startActivity(i);
         }
     }
-
-    // -----------------------------------------------------------------------
-    // UI Helpers
-    // -----------------------------------------------------------------------
 
     private interface OnIntChange { void onChange(int v); }
     private interface OnBoolChange { void onChange(boolean v); }
@@ -280,7 +280,6 @@ public final class MainActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(0xFF1E1E1E);
-        bg.setCornerRadius(dp(14));
         bg.setStroke(dp(1), 0xFF2B2B2B);
         card.setBackground(bg);
         int p = dp(14);
@@ -306,10 +305,7 @@ public final class MainActivity extends Activity {
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(dp(12), dp(11), dp(12), dp(11));
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(bgColor);
-        d.setCornerRadius(dp(10));
-        tv.setBackground(d);
+        tv.setBackgroundColor(bgColor);
         return tv;
     }
 
@@ -410,13 +406,12 @@ public final class MainActivity extends Activity {
             btns[i].setTextColor(sel ? 0xFFFFFFFF : 0xFFA1A1AA);
             GradientDrawable d = new GradientDrawable();
             d.setColor(sel ? accentColor : 0xFF262626);
-            d.setCornerRadius(dp(8));
             d.setStroke(dp(1), sel ? accentColor : 0xFF3A3A3A);
             btns[i].setBackground(d);
         }
     }
 
-    private View addColorRow(LinearLayout parent, final String label, final int currentColor, final boolean allowAlpha, final ColorPickerDialog.OnColorPicked cb) {
+    private View addColorRow(LinearLayout parent, final String label, final int currentColor, final ColorPickerDialog.OnColorPicked cb) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -438,7 +433,7 @@ public final class MainActivity extends Activity {
                 int live = label.contains("Panel") ? Prefs.getPanelColor(MainActivity.this)
                         : (label.contains("Bar") ? Prefs.getBarColor(MainActivity.this)
                         : Prefs.getAccentColor(MainActivity.this));
-                ColorPickerDialog.show(MainActivity.this, label, live, allowAlpha, cb);
+                ColorPickerDialog.show(MainActivity.this, label, live, cb);
             }
         });
         return swatch;
@@ -447,7 +442,6 @@ public final class MainActivity extends Activity {
     private void setSwatchBg(View v, int color) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(color);
-        d.setCornerRadius(dp(6));
         d.setStroke(dp(1), 0xFF525252);
         v.setBackground(d);
     }
