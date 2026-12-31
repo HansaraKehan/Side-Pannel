@@ -22,8 +22,7 @@ jobs:
         id: unpack
         run: |
           set -e
-          NEWEST_ZIP=$(find . -maxdepth 1 -type f -name '*.zip' -printf '%T@ %p
-' | sort -nr | head -n 1 | cut -d' ' -f2-)
+          NEWEST_ZIP=$(find . -maxdepth 1 -type f -name '*.zip' -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)
           if [ -n "$NEWEST_ZIP" ]; then
             echo "Found zip: $NEWEST_ZIP"
             TMP_DIR=$(mktemp -d)
@@ -32,8 +31,7 @@ jobs:
             # Handle zips that either have settings.gradle at root or inside one wrapper folder
             SRC_DIR="$TMP_DIR"
             if [ ! -f "$SRC_DIR/settings.gradle" ]; then
-              SUB=$(find "$TMP_DIR" -maxdepth 2 -name "settings.gradle" -printf '%h
-' | head -n 1)
+              SUB=$(find "$TMP_DIR" -maxdepth 2 -name "settings.gradle" -printf '%h\n' | head -n 1)
               if [ -n "$SUB" ]; then
                 SRC_DIR="$SUB"
               fi
