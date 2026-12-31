@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SidePanel Lite</string>
+    <string name="accessibility_description">Draws the lightweight edge side bar and 2-column app panel without showing the \"Displaying over other apps\" notification, tracks recent apps locally, and enables MIUI floating window launches.</string>
+</resources>

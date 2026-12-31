@@ -1,0 +1,138 @@
+package com.sidepanel.lite;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import java.util.ArrayList;
+import java.util.List;
+
+public final class Prefs {
+    public static final String ACTION_RELOAD = "com.sidepanel.lite.ACTION_RELOAD";
+    private static final String PREFS_NAME = "sidepanel_lite_prefs";
+
+    public static final int TRIGGER_SWIPE = 0;
+    public static final int TRIGGER_TAP = 1;
+    public static final int TRIGGER_BOTH = 2;
+
+    public static final int EDGE_RIGHT = 0;
+    public static final int EDGE_LEFT = 1;
+
+    private static final String KEY_EDGE = "edge";
+    private static final String KEY_TRIGGER = "trigger_mode";
+    private static final String KEY_BAR_WIDTH_DP = "bar_width_dp";
+    private static final String KEY_BAR_HEIGHT_DP = "bar_height_dp";
+    private static final String KEY_BAR_POS_PCT = "bar_pos_pct";
+    private static final String KEY_BAR_COLOR = "bar_color";
+
+    private static final String KEY_PANEL_WIDTH_DP = "panel_width_dp";
+    private static final String KEY_PANEL_MAX_HEIGHT_PCT = "panel_max_height_pct";
+    private static final String KEY_PANEL_COLOR = "panel_color";
+    private static final String KEY_ICON_SIZE_DP = "icon_size_dp";
+    private static final String KEY_SHOW_LABELS = "show_labels";
+
+    private static final String KEY_RECENT_ENABLED = "recent_enabled";
+    private static final String KEY_RECENT_COUNT = "recent_count";
+    private static final String KEY_RECENT_USE_FLOAT_RULE = "recent_use_float_rule";
+    private static final String KEY_PINNED_APPS = "pinned_apps";
+    private static final String KEY_ACCENT_COLOR = "accent_color";
+
+    private static SharedPreferences sp(Context c) {
+        return c.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+    }
+
+    public static void notifyReload(Context c) {
+        Intent i = new Intent(ACTION_RELOAD);
+        i.setPackage(c.getPackageName());
+        c.sendBroadcast(i);
+    }
+
+    public static int getEdge(Context c) { return sp(c).getInt(KEY_EDGE, EDGE_RIGHT); }
+    public static void setEdge(Context c, int v) { sp(c).edit().putInt(KEY_EDGE, v).apply(); notifyReload(c); }
+
+    public static int getTriggerMode(Context c) { return sp(c).getInt(KEY_TRIGGER, TRIGGER_BOTH); }
+    public static void setTriggerMode(Context c, int v) { sp(c).edit().putInt(KEY_TRIGGER, v).apply(); notifyReload(c); }
+
+    public static int getBarWidthDp(Context c) { return sp(c).getInt(KEY_BAR_WIDTH_DP, 7); }
+    public static void setBarWidthDp(Context c, int v) { sp(c).edit().putInt(KEY_BAR_WIDTH_DP, clamp(v, 3, 28)).apply(); notifyReload(c); }
+
+    public static int getBarHeightDp(Context c) { return sp(c).getInt(KEY_BAR_HEIGHT_DP, 110); }
+    public static void setBarHeightDp(Context c, int v) { sp(c).edit().putInt(KEY_BAR_HEIGHT_DP, clamp(v, 40, 320)).apply(); notifyReload(c); }
+
+    public static int getBarPosPct(Context c) { return sp(c).getInt(KEY_BAR_POS_PCT, 50); }
+    public static void setBarPosPct(Context c, int v) { sp(c).edit().putInt(KEY_BAR_POS_PCT, clamp(v, 5, 95)).apply(); notifyReload(c); }
+
+    public static int getBarColor(Context c) { return sp(c).getInt(KEY_BAR_COLOR, 0xCC0D9488); }
+    public static void setBarColor(Context c, int v) { sp(c).edit().putInt(KEY_BAR_COLOR, v).apply(); notifyReload(c); }
+
+    public static int getPanelWidthDp(Context c) { return sp(c).getInt(KEY_PANEL_WIDTH_DP, 156); }
+    public static void setPanelWidthDp(Context c, int v) { sp(c).edit().putInt(KEY_PANEL_WIDTH_DP, clamp(v, 112, 260)).apply(); notifyReload(c); }
+
+    public static int getPanelMaxHeightPct(Context c) { return sp(c).getInt(KEY_PANEL_MAX_HEIGHT_PCT, 68); }
+    public static void setPanelMaxHeightPct(Context c, int v) { sp(c).edit().putInt(KEY_PANEL_MAX_HEIGHT_PCT, clamp(v, 30, 92)).apply(); notifyReload(c); }
+
+    public static int getPanelColor(Context c) { return sp(c).getInt(KEY_PANEL_COLOR, 0xE61C1C1C); }
+    public static void setPanelColor(Context c, int v) { sp(c).edit().putInt(KEY_PANEL_COLOR, v).apply(); notifyReload(c); }
+
+    public static int getIconSizeDp(Context c) { return sp(c).getInt(KEY_ICON_SIZE_DP, 44); }
+    public static void setIconSizeDp(Context c, int v) { sp(c).edit().putInt(KEY_ICON_SIZE_DP, clamp(v, 28, 68)).apply(); notifyReload(c); }
+
+    public static boolean isShowLabels(Context c) { return sp(c).getBoolean(KEY_SHOW_LABELS, false); }
+    public static void setShowLabels(Context c, boolean v) { sp(c).edit().putBoolean(KEY_SHOW_LABELS, v).apply(); notifyReload(c); }
+
+    public static boolean isRecentEnabled(Context c) { return sp(c).getBoolean(KEY_RECENT_ENABLED, true); }
+    public static void setRecentEnabled(Context c, boolean v) { sp(c).edit().putBoolean(KEY_RECENT_ENABLED, v).apply(); notifyReload(c); }
+
+    public static int getRecentCount(Context c) { return sp(c).getInt(KEY_RECENT_COUNT, 4); }
+    public static void setRecentCount(Context c, int v) { sp(c).edit().putInt(KEY_RECENT_COUNT, clamp(v, 2, 10)).apply(); notifyReload(c); }
+
+    public static boolean isRecentUseFloatRule(Context c) { return sp(c).getBoolean(KEY_RECENT_USE_FLOAT_RULE, true); }
+    public static void setRecentUseFloatRule(Context c, boolean v) { sp(c).edit().putBoolean(KEY_RECENT_USE_FLOAT_RULE, v).apply(); notifyReload(c); }
+
+    public static int getAccentColor(Context c) { return sp(c).getInt(KEY_ACCENT_COLOR, 0xFF0D9488); }
+    public static void setAccentColor(Context c, int v) { sp(c).edit().putInt(KEY_ACCENT_COLOR, 0xFF000000 | (v & 0x00FFFFFF)).apply(); notifyReload(c); }
+
+    public static List<PinnedApp> getPinnedApps(Context c) {
+        List<PinnedApp> list = new ArrayList<>();
+        String raw = sp(c).getString(KEY_PINNED_APPS, "");
+        if (raw == null || raw.isEmpty()) return list;
+        String[] entries = raw.split("\\n");
+        for (String line : entries) {
+            if (line.isEmpty()) continue;
+            int sep = line.lastIndexOf('|');
+            if (sep > 0) {
+                String pkg = line.substring(0, sep);
+                boolean flt = "1".equals(line.substring(sep + 1));
+                list.add(new PinnedApp(pkg, flt));
+            } else {
+                list.add(new PinnedApp(line, false));
+            }
+        }
+        return list;
+    }
+
+    public static void savePinnedApps(Context c, List<PinnedApp> list) {
+        savePinnedAppsQuiet(c, list);
+        notifyReload(c);
+    }
+
+    public static void savePinnedAppsQuiet(Context c, List<PinnedApp> list) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < list.size(); i++) {
+            PinnedApp a = list.get(i);
+            if (i > 0) sb.append('\n');
+            sb.append(a.packageName).append('|').append(a.openFloating ? '1' : '0');
+        }
+        sp(c).edit().putString(KEY_PINNED_APPS, sb.toString()).apply();
+    }
+
+    public static boolean isPackageSetFloating(Context c, String pkg) {
+        for (PinnedApp a : getPinnedApps(c)) {
+            if (a.packageName.equals(pkg)) return a.openFloating;
+        }
+        return false;
+    }
+
+    private static int clamp(int v, int min, int max) {
+        return Math.max(min, Math.min(max, v));
+    }
+}

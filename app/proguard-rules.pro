@@ -1,0 +1,6 @@
+-keep class com.sidepanel.lite.SidePanelService { *; }
+-keep class com.sidepanel.lite.FloatingProxyActivity { *; }
+-keep class com.sidepanel.lite.MainActivity { *; }
+-keep class com.sidepanel.lite.AppPickerActivity { *; }
+-dontwarn android.util.MiuiMultiWindowUtils
+-dontwarn miui.app.MiuiFreeFormManager
