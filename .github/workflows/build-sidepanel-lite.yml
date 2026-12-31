@@ -1,0 +1,89 @@
+name: Build SidePanel Lite APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unpack-and-build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Auto-unpack newest uploaded .zip (if present)
+        id: unpack
+        run: |
+          set -e
+          NEWEST_ZIP=$(find . -maxdepth 1 -type f -name '*.zip' -printf '%T@ %p
+' | sort -nr | head -n 1 | cut -d' ' -f2-)
+          if [ -n "$NEWEST_ZIP" ]; then
+            echo "Found zip: $NEWEST_ZIP"
+            TMP_DIR=$(mktemp -d)
+            unzip -q "$NEWEST_ZIP" -d "$TMP_DIR"
+
+            # Handle zips that either have settings.gradle at root or inside one wrapper folder
+            SRC_DIR="$TMP_DIR"
+            if [ ! -f "$SRC_DIR/settings.gradle" ]; then
+              SUB=$(find "$TMP_DIR" -maxdepth 2 -name "settings.gradle" -printf '%h
+' | head -n 1)
+              if [ -n "$SUB" ]; then
+                SRC_DIR="$SUB"
+              fi
+            fi
+
+            rm -rf "$SRC_DIR/.github"
+            cp -a "$SRC_DIR/." .
+            rm -rf "$TMP_DIR"
+
+            # Delete both the new zip and any older .zip files
+            find . -maxdepth 1 -type f -name '*.zip' -delete
+
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add -A
+            if ! git diff --cached --quiet; then
+              git commit -m "Unpack SidePanelLite source [skip ci]"
+              git push
+            fi
+          fi
+
+          if [ -f "settings.gradle" ] && [ -f "build.gradle" ]; then
+            echo "has_gradle=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_gradle=false" >> "$GITHUB_OUTPUT"
+            echo "No Gradle root found yet; skipping build cleanly."
+          fi
+
+      - name: Set up JDK 17
+        if: steps.unpack.outputs.has_gradle == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        if: steps.unpack.outputs.has_gradle == 'true'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.4'
+
+      - name: Build Release APK
+        if: steps.unpack.outputs.has_gradle == 'true'
+        run: gradle assembleRelease --no-daemon
+
+      - name: Publish APK to GitHub Release
+        if: steps.unpack.outputs.has_gradle == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: SidePanel Lite v1.0.${{ github.run_number }}
+          files: app/build/outputs/apk/release/*.apk
+          generate_release_notes: true
