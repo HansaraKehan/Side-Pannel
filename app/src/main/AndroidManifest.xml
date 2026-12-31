@@ -6,6 +6,12 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.CHOOSER" />
+        </intent>
+        <intent>
+            <action android:name="android.view.InputMethod" />
+        </intent>
     </queries>
 
     <application
@@ -16,9 +22,11 @@
         android:supportsRtl="false"
         android:theme="@style/AppTheme">
 
+        <!-- excludeFromRecents prevents MIUI from killing AccessibilityService when user clears Recents -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:excludeFromRecents="true"
             android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -29,6 +37,7 @@
         <activity
             android:name=".AppPickerActivity"
             android:exported="false"
+            android:excludeFromRecents="true"
             android:windowSoftInputMode="stateHidden|adjustResize" />
 
         <activity
@@ -43,6 +52,7 @@
         <service
             android:name=".SidePanelService"
             android:exported="false"
+            android:stopWithTask="false"
             android:label="@string/app_name"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>

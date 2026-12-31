@@ -78,7 +78,7 @@ public final class MainActivity extends Activity {
 
         // 1. Service Card
         LinearLayout svcCard = addCard(root, "SERVICE (NO OVERLAY NOTIFICATION)");
-        TextView svcInfo = makeBody("Uses solid opaque Accessibility Overlays (PixelFormat.OPAQUE) with no full-screen scrim, no transparency blending, and no persistent \"Displaying over other apps\" notification.");
+        TextView svcInfo = makeBody("Uses solid opaque Accessibility Overlays (PixelFormat.OPAQUE) with no full-screen scrim and no persistent \"Displaying over other apps\" notification.");
         svcCard.addView(svcInfo);
 
         TextView openAccBtn = makeButton("Enable SidePanel Service", accentColor);
@@ -99,7 +99,7 @@ public final class MainActivity extends Activity {
         pinnedSummary = makeBody("");
         appsCard.addView(pinnedSummary);
 
-        TextView manageAppsBtn = makeButton("Manage Pinned Apps & Floating Mode", accentColor);
+        TextView manageAppsBtn = makeButton("Manage Pinned Apps & Hide Recents", accentColor);
         manageAppsBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -201,12 +201,12 @@ public final class MainActivity extends Activity {
             }
         });
 
-        // 6. MIUI 12.5 Enhanced (Android 11) Floating Window Helpers
+        // 6. MIUI 12.5 Enhanced (Android 11) Helpers
         LinearLayout miuiCard = addCard(root, "MIUI 12.5 ENHANCED (ANDROID 11)");
         boolean miuiApi = MiuiFreeformLauncher.isMiuiFreeformApiAvailable();
         TextView miuiStatus = makeBody(miuiApi
-                ? "MIUI Freeform API detected. Pinned apps marked 'Float' (or held in More Apps) launch as native scaled MIUI floating windows without Root or Shizuku.\n\nRecommended MIUI settings: enable Autostart and set Battery Saver to 'No restrictions' so MIUI doesn't kill the side bar."
-                : "Standard Android mode detected (MIUI API not present on this ROM). Floating apps will use Android Freeform mode (enable 'Enable freeform windows' in Developer Options).");
+                ? "MIUI Freeform API detected. Hold any app in the panel or More Apps drawer (or mark it 'Float') to launch as a MIUI floating window.\n\nImportant for MIUI: enable Autostart and set Battery Saver to 'No restrictions' so MIUI keeps the Accessibility Service running."
+                : "Standard Android mode detected (MIUI API not present). Floating apps will use Android Freeform mode.");
         miuiCard.addView(miuiStatus);
 
         LinearLayout miuiBtns = new LinearLayout(this);
@@ -245,7 +245,8 @@ public final class MainActivity extends Activity {
         java.util.List<PinnedApp> pinned = Prefs.getPinnedApps(this);
         int floatCount = 0;
         for (PinnedApp a : pinned) if (a.openFloating) floatCount++;
-        pinnedSummary.setText(pinned.size() + " pinned apps (" + floatCount + " floating). Use 'More Apps' at the bottom of the panel for the floating app drawer (tap = normal, hold = floating).");
+        int hiddenCount = Prefs.getHiddenRecentApps(this).size();
+        pinnedSummary.setText(pinned.size() + " pinned (" + floatCount + " default float), " + hiddenCount + " manually hidden from recents. Hold any app in the panel to float, or hold & drag pinned apps to reorder.");
     }
 
     private void openMiuiAutostart() {

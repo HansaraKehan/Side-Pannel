@@ -4,7 +4,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public final class Prefs {
     public static final String ACTION_RELOAD = "com.sidepanel.lite.ACTION_RELOAD";
@@ -35,6 +37,7 @@ public final class Prefs {
     private static final String KEY_RECENT_USE_FLOAT_RULE = "recent_use_float_rule";
     private static final String KEY_MORE_APPS_ENABLED = "more_apps_enabled";
     private static final String KEY_PINNED_APPS = "pinned_apps";
+    private static final String KEY_HIDDEN_RECENT_APPS = "hidden_recent_apps";
     private static final String KEY_ACCENT_COLOR = "accent_color";
 
     private static SharedPreferences sp(Context c) {
@@ -141,6 +144,28 @@ public final class Prefs {
             if (a.packageName.equals(pkg)) return a.openFloating;
         }
         return false;
+    }
+
+    public static Set<String> getHiddenRecentApps(Context c) {
+        Set<String> set = new HashSet<>();
+        String raw = sp(c).getString(KEY_HIDDEN_RECENT_APPS, "");
+        if (raw == null || raw.isEmpty()) return set;
+        for (String line : raw.split("\\n")) {
+            if (!line.isEmpty()) set.add(line);
+        }
+        return set;
+    }
+
+    public static void saveHiddenRecentApps(Context c, Set<String> set) {
+        StringBuilder sb = new StringBuilder();
+        boolean first = true;
+        for (String pkg : set) {
+            if (!first) sb.append('\n');
+            sb.append(pkg);
+            first = false;
+        }
+        sp(c).edit().putString(KEY_HIDDEN_RECENT_APPS, sb.toString()).apply();
+        notifyReload(c);
     }
 
     private static int clamp(int v, int min, int max) {

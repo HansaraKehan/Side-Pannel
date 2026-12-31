@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">SidePanel Lite</string>
-    <string name="accessibility_description">Draws the lightweight opaque edge side bar, 2-column app panel, and floating app drawer without showing the \"Displaying over other apps\" notification.</string>
+    <string name="accessibility_description">Draws the lightweight opaque edge side bar, 2-column app panel, and optional floating app drawer without showing the \"Displaying over other apps\" notification.</string>
 </resources>

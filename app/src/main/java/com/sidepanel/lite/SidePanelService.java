@@ -36,16 +36,21 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Ultra-lightweight AccessibilityService overlay with ZERO transparency effects.
  * - Uses TYPE_ACCESSIBILITY_OVERLAY: no "Displaying over other apps" notification.
  * - Uses PixelFormat.OPAQUE on handle, 2-column panel, and floating App Drawer.
- * - Uses FLAG_WATCH_OUTSIDE_TOUCH instead of a full-screen transparent scrim.
- * - Zero elevation shadows, zero alpha animations, zero rounded-corner alpha masks.
- * - Defensive lifecycle teardown so closing apps or services never crashes.
+ * - Excludes pinned apps, keyboards (IMEs), sharing menus (e.g. ThumbShare), and user-hidden apps from Recents.
+ * - Panel: Tap opens according to app setting; Press & Hold (without moving) opens in MIUI floating window;
+ *          Press, Hold & Move reorders pinned apps live.
+ * - Fast cached App Drawer with ViewHolder recycling & bounded LruCache (~1.5 MB max).
  */
 public final class SidePanelService extends AccessibilityService {
 
@@ -54,12 +59,14 @@ public final class SidePanelService extends AccessibilityService {
 
     private WindowManager wm;
     private Handler mainHandler;
+    private ExecutorService iconExecutor;
     private View handleView;
     private View panelRoot;
     private View drawerRoot;
     private boolean panelOpen = false;
     private boolean drawerOpen = false;
     private boolean receiverRegistered = false;
+    private boolean pkgReceiverRegistered = false;
 
     private final LinkedList<String> recentPackages = new LinkedList<>();
     private String currentForegroundPkg = "";
@@ -76,12 +83,22 @@ public final class SidePanelService extends AccessibilityService {
         }
     };
 
+    private final BroadcastReceiver packageReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            AppInfoCache.invalidateAppList();
+        }
+    };
+
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
         sRunning = true;
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         mainHandler = new Handler(Looper.getMainLooper());
+        if (iconExecutor == null || iconExecutor.isShutdown()) {
+            iconExecutor = Executors.newSingleThreadExecutor();
+        }
         defaultLauncherPkg = resolveDefaultLauncher();
 
         if (!receiverRegistered) {
@@ -97,7 +114,34 @@ public final class SidePanelService extends AccessibilityService {
             }
         }
 
+        if (!pkgReceiverRegistered) {
+            try {
+                IntentFilter pf = new IntentFilter();
+                pf.addAction(Intent.ACTION_PACKAGE_ADDED);
+                pf.addAction(Intent.ACTION_PACKAGE_REMOVED);
+                pf.addAction(Intent.ACTION_PACKAGE_REPLACED);
+                pf.addDataScheme("package");
+                if (Build.VERSION.SDK_INT >= 33) {
+                    registerReceiver(packageReceiver, pf, Context.RECEIVER_EXPORTED);
+                } else {
+                    registerReceiver(packageReceiver, pf);
+                }
+                pkgReceiverRegistered = true;
+            } catch (Throwable ignored) {
+            }
+        }
+
         rebuildHandle();
+
+        // Warm only the lightweight string app list if More Apps drawer is enabled (no bitmaps loaded)
+        if (Prefs.isMoreAppsEnabled(this)) {
+            iconExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    AppInfoCache.loadLaunchableApps(SidePanelService.this);
+                }
+            });
+        }
     }
 
     @Override
@@ -112,11 +156,12 @@ public final class SidePanelService extends AccessibilityService {
             currentForegroundPkg = pkg;
 
             if (pkg.equals(defaultLauncherPkg)) return;
+            if (AppInfoCache.isAutoExcludedRecent(this, pkg)) return;
             if (!AppInfoCache.isLaunchable(this, pkg)) return;
 
             recentPackages.remove(pkg);
             recentPackages.addFirst(pkg);
-            while (recentPackages.size() > 16) {
+            while (recentPackages.size() > 24) {
                 recentPackages.removeLast();
             }
         } catch (Throwable ignored) {
@@ -126,12 +171,6 @@ public final class SidePanelService extends AccessibilityService {
     @Override
     public void onInterrupt() {
         // Nothing to interrupt
-    }
-
-    @Override
-    public boolean onUnbind(Intent intent) {
-        teardownAll();
-        return super.onUnbind(intent);
     }
 
     @Override
@@ -145,9 +184,17 @@ public final class SidePanelService extends AccessibilityService {
         if (mainHandler != null) {
             mainHandler.removeCallbacksAndMessages(null);
         }
+        if (iconExecutor != null) {
+            try { iconExecutor.shutdownNow(); } catch (Throwable ignored) {}
+            iconExecutor = null;
+        }
         if (receiverRegistered) {
             try { unregisterReceiver(reloadReceiver); } catch (Throwable ignored) {}
             receiverRegistered = false;
+        }
+        if (pkgReceiverRegistered) {
+            try { unregisterReceiver(packageReceiver); } catch (Throwable ignored) {}
+            pkgReceiverRegistered = false;
         }
         closeAppDrawer();
         closePanel();
@@ -328,16 +375,24 @@ public final class SidePanelService extends AccessibilityService {
 
         int innerWidth = panelWidthPx - cardPad * 2;
         final List<PinnedApp> pinnedApps = Prefs.getPinnedApps(this);
+        final Set<String> pinnedSet = new HashSet<>();
+        for (PinnedApp a : pinnedApps) pinnedSet.add(a.packageName);
+        final Set<String> hiddenRecents = Prefs.getHiddenRecentApps(this);
 
-        // 1. Recent Apps section
+        // 1. Recent Apps section (excludes pinned apps, keyboards, sharing menus, and user-hidden apps)
+        boolean anyRecentShown = false;
         if (Prefs.isRecentEnabled(this)) {
             int maxRecent = Prefs.getRecentCount(this);
             List<String> shownRecents = new ArrayList<>();
             for (String pkg : recentPackages) {
                 if (shownRecents.size() >= maxRecent) break;
+                if (pinnedSet.contains(pkg)) continue;
+                if (hiddenRecents.contains(pkg)) continue;
+                if (AppInfoCache.isAutoExcludedRecent(this, pkg)) continue;
                 shownRecents.add(pkg);
             }
             if (!shownRecents.isEmpty()) {
+                anyRecentShown = true;
                 TextView recHeader = makeSectionHeader("RECENT", textSecondary);
                 content.addView(recHeader);
 
@@ -349,6 +404,15 @@ public final class SidePanelService extends AccessibilityService {
                         @Override
                         public void onClick(View v) {
                             launchApp(pkg, openFloat);
+                        }
+                    });
+                    // Press & hold recent app in panel -> launch in MIUI floating window
+                    tile.setOnLongClickListener(new View.OnLongClickListener() {
+                        @Override
+                        public boolean onLongClick(View v) {
+                            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                            launchApp(pkg, true);
+                            return true;
                         }
                     });
                     recGrid.addView(tile);
@@ -367,32 +431,46 @@ public final class SidePanelService extends AccessibilityService {
             }
         }
 
-        // 2. Pinned Apps section (press-hold-move reorderable)
+        // 2. Pinned Apps section
+        // Tap -> open per setting | Press & Hold (no drag) -> open Floating Window | Press, Hold & Move -> reorder
         if (!pinnedApps.isEmpty()) {
             final TwoColumnGridView pinnedGrid = new TwoColumnGridView(this, innerWidth, iconSizePx, showLabels, true, surfaceAlt, accent);
-            pinnedGrid.bindPinnedDrag(scrollView, pinnedApps, new Runnable() {
-                @Override
-                public void run() {
-                    Prefs.savePinnedAppsQuiet(SidePanelService.this, pinnedApps);
-                }
-            }, new TwoColumnGridView.OnItemTapListener() {
-                @Override
-                public void onTap(int index) {
-                    if (index >= 0 && index < pinnedApps.size()) {
-                        PinnedApp app = pinnedApps.get(index);
-                        launchApp(app.packageName, app.openFloating);
-                    }
-                }
-            });
+            pinnedGrid.bindPinnedDrag(
+                    scrollView,
+                    pinnedApps,
+                    new Runnable() {
+                        @Override
+                        public void run() {
+                            Prefs.savePinnedAppsQuiet(SidePanelService.this, pinnedApps);
+                        }
+                    },
+                    new TwoColumnGridView.OnItemTapListener() {
+                        @Override
+                        public void onTap(int index) {
+                            if (index >= 0 && index < pinnedApps.size()) {
+                                PinnedApp app = pinnedApps.get(index);
+                                launchApp(app.packageName, app.openFloating);
+                            }
+                        }
+                    },
+                    new TwoColumnGridView.OnItemLongHoldListener() {
+                        @Override
+                        public void onLongHold(int index) {
+                            if (index >= 0 && index < pinnedApps.size()) {
+                                PinnedApp app = pinnedApps.get(index);
+                                launchApp(app.packageName, true);
+                            }
+                        }
+                    });
 
             for (PinnedApp app : pinnedApps) {
                 View tile = createAppTile(app.packageName, iconSizePx, showLabels, app.openFloating, accent, textPrimary, panelColor);
                 pinnedGrid.addView(tile);
             }
             content.addView(pinnedGrid);
-        } else if (!Prefs.isRecentEnabled(this) || recentPackages.isEmpty()) {
+        } else if (!anyRecentShown) {
             TextView empty = new TextView(this);
-            empty.setText("No pinned apps.\nTap + Pin or More Apps.");
+            empty.setText("Add apps in\nSidePanel Lite");
             empty.setTextColor(textSecondary);
             empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             empty.setGravity(Gravity.CENTER);
@@ -405,7 +483,7 @@ public final class SidePanelService extends AccessibilityService {
         svLp.weight = 1f;
         card.addView(scrollView, svLp);
 
-        // Bottom: optional "More Apps" button (opens floating App Drawer; can be disabled to save resources)
+        // Only the optional "More Apps" button at the bottom (Pin & Settings hidden from panel)
         if (Prefs.isMoreAppsEnabled(this)) {
             TextView btnMore = makeFooterBtn("More Apps", accent, 0xFFFFFFFF);
             btnMore.setOnClickListener(new View.OnClickListener() {
@@ -420,46 +498,6 @@ public final class SidePanelService extends AccessibilityService {
             moreLp.topMargin = dp(8);
             card.addView(btnMore, moreLp);
         }
-
-        // Compact secondary footer row: + Pin & Settings
-        LinearLayout footer = new LinearLayout(this);
-        footer.setOrientation(LinearLayout.HORIZONTAL);
-        footer.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        fLp.topMargin = dp(6);
-        card.addView(footer, fLp);
-
-        TextView btnPin = makeFooterBtn("+ Pin", surfaceAlt, textPrimary);
-        btnPin.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                closePanel();
-                try {
-                    Intent i = new Intent(SidePanelService.this, AppPickerActivity.class);
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    startActivity(i);
-                } catch (Throwable ignored) {}
-            }
-        });
-
-        TextView btnSettings = makeFooterBtn("⚙", surfaceAlt, textPrimary);
-        btnSettings.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                closePanel();
-                try {
-                    Intent i = new Intent(SidePanelService.this, MainActivity.class);
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    startActivity(i);
-                } catch (Throwable ignored) {}
-            }
-        });
-
-        LinearLayout.LayoutParams b1Lp = new LinearLayout.LayoutParams(0, dp(28), 1.4f);
-        b1Lp.rightMargin = dp(6);
-        footer.addView(btnPin, b1Lp);
-        footer.addView(btnSettings, new LinearLayout.LayoutParams(0, dp(28), 1f));
 
         // Measure card height
         int wSpec = View.MeasureSpec.makeMeasureSpec(panelWidthPx, View.MeasureSpec.EXACTLY);
@@ -498,9 +536,15 @@ public final class SidePanelService extends AccessibilityService {
     }
 
     // -----------------------------------------------------------------------
-    // Floating-Window-Style Opaque App Drawer ("More Apps")
+    // Fast Cached Opaque Floating App Drawer ("More Apps")
     // Tap = Normal window  |  Press & Hold = MIUI Floating window
     // -----------------------------------------------------------------------
+
+    private static final class DrawerCellHolder {
+        ImageView icon;
+        TextView label;
+        String pkg;
+    }
 
     private void openAppDrawer() {
         if (drawerOpen || wm == null || !sRunning || !Prefs.isMoreAppsEnabled(this)) return;
@@ -516,7 +560,7 @@ public final class SidePanelService extends AccessibilityService {
         final int textSecondary = darkPanel ? 0xFFA1A1AA : 0xFF52525B;
         final int borderColor = darkPanel ? 0xFF333333 : 0xFFD4D4D8;
         final int surfaceAlt = darkPanel ? 0xFF262629 : 0xFFE4E4E7;
-        final int drawerIconPx = dp(42);
+        final int drawerIconPx = dp(40);
 
         final LinearLayout root = new LinearLayout(this) {
             @Override
@@ -546,7 +590,6 @@ public final class SidePanelService extends AccessibilityService {
         int pad = dp(12);
         root.setPadding(pad, pad, pad, pad);
 
-        // Header bar
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -569,9 +612,8 @@ public final class SidePanelService extends AccessibilityService {
         });
         header.addView(closeBtn, new LinearLayout.LayoutParams(dp(30), dp(30)));
 
-        // Action hint
         TextView hint = new TextView(this);
-        hint.setText("Tap: Normal window  ·  Hold: Floating window");
+        hint.setText("Tap: Normal  ·  Hold: Floating window");
         hint.setTextColor(accent);
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
@@ -580,7 +622,6 @@ public final class SidePanelService extends AccessibilityService {
         hLp.bottomMargin = dp(8);
         root.addView(hint, hLp);
 
-        // Search box
         EditText search = new EditText(this);
         search.setHint("Search apps...");
         search.setHintTextColor(textSecondary);
@@ -597,9 +638,14 @@ public final class SidePanelService extends AccessibilityService {
         sLp.bottomMargin = dp(10);
         root.addView(search, sLp);
 
-        // 4-column GridView of all installed launchable apps
+        // Use instant cached app list if available
         final List<AppInfoCache.AppEntry> allEntries = new ArrayList<>();
         final List<AppInfoCache.AppEntry> shownEntries = new ArrayList<>();
+        List<AppInfoCache.AppEntry> cached = AppInfoCache.getCachedLaunchableApps();
+        if (cached != null) {
+            allEntries.addAll(cached);
+            shownEntries.addAll(cached);
+        }
 
         final BaseAdapter drawerAdapter = new BaseAdapter() {
             @Override public int getCount() { return shownEntries.size(); }
@@ -609,30 +655,70 @@ public final class SidePanelService extends AccessibilityService {
             @Override
             public View getView(int position, View convertView, ViewGroup parent) {
                 final AppInfoCache.AppEntry entry = shownEntries.get(position);
-                LinearLayout cell = new LinearLayout(SidePanelService.this);
-                cell.setOrientation(LinearLayout.VERTICAL);
-                cell.setGravity(Gravity.CENTER_HORIZONTAL);
-                cell.setPadding(dp(4), dp(6), dp(4), dp(6));
+                final DrawerCellHolder holder;
+                if (convertView == null) {
+                    LinearLayout cell = new LinearLayout(SidePanelService.this);
+                    cell.setOrientation(LinearLayout.VERTICAL);
+                    cell.setGravity(Gravity.CENTER_HORIZONTAL);
+                    cell.setPadding(dp(4), dp(6), dp(4), dp(6));
 
-                ImageView iv = new ImageView(SidePanelService.this);
-                Bitmap bmp = AppInfoCache.getIcon(SidePanelService.this, entry.packageName, drawerIconPx);
-                if (bmp != null) iv.setImageBitmap(bmp);
-                cell.addView(iv, new LinearLayout.LayoutParams(drawerIconPx, drawerIconPx));
+                    ImageView iv = new ImageView(SidePanelService.this);
+                    cell.addView(iv, new LinearLayout.LayoutParams(drawerIconPx, drawerIconPx));
 
-                TextView lbl = new TextView(SidePanelService.this);
-                lbl.setText(entry.label);
-                lbl.setTextColor(textPrimary);
-                lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-                lbl.setMaxLines(1);
-                lbl.setEllipsize(TextUtils.TruncateAt.END);
-                lbl.setGravity(Gravity.CENTER_HORIZONTAL);
-                LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                lLp.topMargin = dp(4);
-                cell.addView(lbl, lLp);
+                    TextView lbl = new TextView(SidePanelService.this);
+                    lbl.setTextColor(textPrimary);
+                    lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+                    lbl.setMaxLines(1);
+                    lbl.setEllipsize(TextUtils.TruncateAt.END);
+                    lbl.setGravity(Gravity.CENTER_HORIZONTAL);
+                    LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                    lLp.topMargin = dp(4);
+                    cell.addView(lbl, lLp);
 
-                // Tap -> Normal window
-                cell.setOnClickListener(new View.OnClickListener() {
+                    holder = new DrawerCellHolder();
+                    holder.icon = iv;
+                    holder.label = lbl;
+                    cell.setTag(holder);
+                    convertView = cell;
+                } else {
+                    holder = (DrawerCellHolder) convertView.getTag();
+                }
+
+                holder.pkg = entry.packageName;
+                holder.label.setText(entry.label);
+
+                // Frame-1 cached icon hit; async load on cache miss to keep scrolling silky & low-RAM
+                Bitmap cachedBmp = AppInfoCache.getCachedIconOnly(entry.packageName, drawerIconPx);
+                if (cachedBmp != null) {
+                    holder.icon.setBackgroundColor(0);
+                    holder.icon.setImageBitmap(cachedBmp);
+                } else {
+                    holder.icon.setImageBitmap(null);
+                    holder.icon.setBackgroundColor(surfaceAlt);
+                    final String targetPkg = entry.packageName;
+                    if (iconExecutor != null && !iconExecutor.isShutdown()) {
+                        iconExecutor.execute(new Runnable() {
+                            @Override
+                            public void run() {
+                                final Bitmap loaded = AppInfoCache.getIcon(SidePanelService.this, targetPkg, drawerIconPx);
+                                if (loaded != null && mainHandler != null) {
+                                    mainHandler.post(new Runnable() {
+                                        @Override
+                                        public void run() {
+                                            if (drawerOpen && targetPkg.equals(holder.pkg)) {
+                                                holder.icon.setBackgroundColor(0);
+                                                holder.icon.setImageBitmap(loaded);
+                                            }
+                                        }
+                                    });
+                                }
+                            }
+                        });
+                    }
+                }
+
+                convertView.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
                         closeAppDrawer();
@@ -640,8 +726,7 @@ public final class SidePanelService extends AccessibilityService {
                     }
                 });
 
-                // Press & hold -> Floating window
-                cell.setOnLongClickListener(new View.OnLongClickListener() {
+                convertView.setOnLongClickListener(new View.OnLongClickListener() {
                     @Override
                     public boolean onLongClick(View v) {
                         v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
@@ -651,7 +736,7 @@ public final class SidePanelService extends AccessibilityService {
                     }
                 });
 
-                return cell;
+                return convertView;
             }
         };
 
@@ -702,26 +787,28 @@ public final class SidePanelService extends AccessibilityService {
             return;
         }
 
-        // Load launchable apps off the UI thread
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                final List<AppInfoCache.AppEntry> loaded = AppInfoCache.loadLaunchableApps(SidePanelService.this);
-                if (mainHandler != null) {
-                    mainHandler.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (!drawerOpen || drawerRoot != root) return;
-                            allEntries.clear();
-                            allEntries.addAll(loaded);
-                            shownEntries.clear();
-                            shownEntries.addAll(loaded);
-                            drawerAdapter.notifyDataSetChanged();
-                        }
-                    });
+        // Only query PackageManager if cache was cold
+        if (cached == null && iconExecutor != null && !iconExecutor.isShutdown()) {
+            iconExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    final List<AppInfoCache.AppEntry> loaded = AppInfoCache.loadLaunchableApps(SidePanelService.this);
+                    if (mainHandler != null) {
+                        mainHandler.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (!drawerOpen || drawerRoot != root) return;
+                                allEntries.clear();
+                                allEntries.addAll(loaded);
+                                shownEntries.clear();
+                                shownEntries.addAll(loaded);
+                                drawerAdapter.notifyDataSetChanged();
+                            }
+                        });
+                    }
                 }
-            }
-        }).start();
+            });
+        }
     }
 
     private void closeAppDrawer() {
@@ -831,13 +918,15 @@ public final class SidePanelService extends AccessibilityService {
     }
 
     // -----------------------------------------------------------------------
-    // Custom 2-Column GridView with Zero-Alpha / Zero-Shadow Drag Reordering
+    // Custom 2-Column GridView:
+    // - Tap -> normal/configured launch
+    // - Press & Hold (release without dragging) -> MIUI Floating Window launch
+    // - Press, Hold & Move -> live drag-and-drop reorder (zero alpha/shadow)
     // -----------------------------------------------------------------------
 
     private final class TwoColumnGridView extends ViewGroup {
-        interface OnItemTapListener {
-            void onTap(int index);
-        }
+        interface OnItemTapListener { void onTap(int index); }
+        interface OnItemLongHoldListener { void onLongHold(int index); }
 
         private final int totalWidth;
         private final int cellWidth;
@@ -851,10 +940,12 @@ public final class SidePanelService extends AccessibilityService {
         private List<PinnedApp> backingList;
         private Runnable onOrderChanged;
         private OnItemTapListener tapListener;
+        private OnItemLongHoldListener longHoldListener;
 
         private int activeIndex = -1;
         private View activeView = null;
-        private boolean isDragging = false;
+        private boolean longPressArmed = false;
+        private boolean hasMovedToDrag = false;
         private float downRawX, downRawY;
         private float dragOriginRawX, dragOriginRawY;
         private final int touchSlop;
@@ -863,7 +954,8 @@ public final class SidePanelService extends AccessibilityService {
             @Override
             public void run() {
                 if (!isAttachedToWindow() || activeIndex < 0 || activeIndex >= getChildCount()) return;
-                isDragging = true;
+                longPressArmed = true;
+                hasMovedToDrag = false;
                 activeView = getChildAt(activeIndex);
                 if (parentScroll != null) parentScroll.requestDisallowInterceptTouchEvent(true);
                 activeView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
@@ -891,17 +983,20 @@ public final class SidePanelService extends AccessibilityService {
             setChildrenDrawingOrderEnabled(true);
         }
 
-        void bindPinnedDrag(ScrollView scroll, List<PinnedApp> list, Runnable onChanged, OnItemTapListener onTap) {
+        void bindPinnedDrag(ScrollView scroll, List<PinnedApp> list, Runnable onChanged,
+                            OnItemTapListener onTap, OnItemLongHoldListener onLongHold) {
             this.parentScroll = scroll;
             this.backingList = list;
             this.onOrderChanged = onChanged;
             this.tapListener = onTap;
+            this.longHoldListener = onLongHold;
         }
 
         @Override
         protected void onDetachedFromWindow() {
             if (mainHandler != null) mainHandler.removeCallbacks(longPressRunnable);
-            isDragging = false;
+            longPressArmed = false;
+            hasMovedToDrag = false;
             activeIndex = -1;
             activeView = null;
             super.onDetachedFromWindow();
@@ -909,7 +1004,7 @@ public final class SidePanelService extends AccessibilityService {
 
         @Override
         protected int getChildDrawingOrder(int childCount, int drawingPosition) {
-            if (!isDragging || activeIndex < 0 || activeIndex >= childCount) {
+            if (!longPressArmed || activeIndex < 0 || activeIndex >= childCount) {
                 return drawingPosition;
             }
             if (drawingPosition == childCount - 1) return activeIndex;
@@ -959,14 +1054,15 @@ public final class SidePanelService extends AccessibilityService {
                 case MotionEvent.ACTION_DOWN:
                     activeIndex = indexAt(e.getX(), e.getY());
                     if (activeIndex < 0) return false;
-                    isDragging = false;
+                    longPressArmed = false;
+                    hasMovedToDrag = false;
                     downRawX = e.getRawX();
                     downRawY = e.getRawY();
                     if (mainHandler != null) mainHandler.postDelayed(longPressRunnable, 320);
                     return true;
 
                 case MotionEvent.ACTION_MOVE:
-                    if (!isDragging) {
+                    if (!longPressArmed) {
                         if (Math.abs(e.getRawX() - downRawX) > touchSlop || Math.abs(e.getRawY() - downRawY) > touchSlop) {
                             if (mainHandler != null) mainHandler.removeCallbacks(longPressRunnable);
                             activeIndex = -1;
@@ -975,20 +1071,32 @@ public final class SidePanelService extends AccessibilityService {
                         return true;
                     }
                     if (activeView != null) {
-                        activeView.setTranslationX(e.getRawX() - dragOriginRawX);
-                        activeView.setTranslationY(e.getRawY() - dragOriginRawY);
-
-                        int target = indexAt(e.getX(), e.getY());
-                        if (target >= 0 && target != activeIndex && target < getChildCount()) {
-                            swapPositions(activeIndex, target);
+                        float dx = e.getRawX() - dragOriginRawX;
+                        float dy = e.getRawY() - dragOriginRawY;
+                        if (!hasMovedToDrag && (Math.abs(dx) > touchSlop || Math.abs(dy) > touchSlop)) {
+                            hasMovedToDrag = true;
+                        }
+                        if (hasMovedToDrag) {
+                            activeView.setTranslationX(dx);
+                            activeView.setTranslationY(dy);
+                            int target = indexAt(e.getX(), e.getY());
+                            if (target >= 0 && target != activeIndex && target < getChildCount()) {
+                                swapPositions(activeIndex, target);
+                            }
                         }
                     }
                     return true;
 
                 case MotionEvent.ACTION_UP:
                     if (mainHandler != null) mainHandler.removeCallbacks(longPressRunnable);
-                    if (isDragging) {
-                        finishDrag();
+                    if (longPressArmed) {
+                        int releasedIdx = activeIndex;
+                        boolean wasDrag = hasMovedToDrag;
+                        finishDrag(wasDrag);
+                        // Held without moving -> open in MIUI Floating Window!
+                        if (!wasDrag && releasedIdx >= 0 && longHoldListener != null) {
+                            longHoldListener.onLongHold(releasedIdx);
+                        }
                     } else if (activeIndex >= 0 && tapListener != null) {
                         tapListener.onTap(activeIndex);
                     }
@@ -997,7 +1105,7 @@ public final class SidePanelService extends AccessibilityService {
 
                 case MotionEvent.ACTION_CANCEL:
                     if (mainHandler != null) mainHandler.removeCallbacks(longPressRunnable);
-                    if (isDragging) finishDrag();
+                    if (longPressArmed) finishDrag(hasMovedToDrag);
                     activeIndex = -1;
                     return true;
             }
@@ -1024,8 +1132,9 @@ public final class SidePanelService extends AccessibilityService {
             requestLayout();
         }
 
-        private void finishDrag() {
-            isDragging = false;
+        private void finishDrag(boolean saveOrder) {
+            longPressArmed = false;
+            hasMovedToDrag = false;
             if (parentScroll != null) parentScroll.requestDisallowInterceptTouchEvent(false);
             if (activeView != null) {
                 activeView.setTranslationX(0f);
@@ -1034,7 +1143,7 @@ public final class SidePanelService extends AccessibilityService {
                 activeView = null;
             }
             invalidate();
-            if (onOrderChanged != null) onOrderChanged.run();
+            if (saveOrder && onOrderChanged != null) onOrderChanged.run();
         }
     }
 }

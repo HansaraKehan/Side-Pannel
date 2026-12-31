@@ -20,12 +20,19 @@ import android.widget.ListView;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public final class AppPickerActivity extends Activity {
 
+    private static final int TAB_ALL = 0;
+    private static final int TAB_PINNED = 1;
+    private static final int TAB_HIDDEN_RECENTS = 2;
+
     private final List<PinnedApp> pinnedApps = new ArrayList<>();
+    private final Set<String> hiddenRecents = new HashSet<>();
     private final List<AppInfoCache.AppEntry> allApps = new ArrayList<>();
     private final List<AppInfoCache.AppEntry> filteredApps = new ArrayList<>();
     private final Map<String, PinnedApp> pinnedMap = new HashMap<>();
@@ -33,13 +40,15 @@ public final class AppPickerActivity extends Activity {
     private AppAdapter adapter;
     private int accentColor;
     private String currentQuery = "";
-    private boolean showPinnedOnly = false;
+    private int currentTab = TAB_ALL;
+    private TextView[] tabBtns;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         accentColor = Prefs.getAccentColor(this);
         pinnedApps.addAll(Prefs.getPinnedApps(this));
+        hiddenRecents.addAll(Prefs.getHiddenRecentApps(this));
         rebuildPinnedMap();
 
         LinearLayout root = new LinearLayout(this);
@@ -65,33 +74,46 @@ public final class AppPickerActivity extends Activity {
         topBar.addView(back);
 
         TextView title = new TextView(this);
-        title.setText("Pinned Apps & Floating Mode");
+        title.setText("Apps, Float & Recent Filter");
         title.setTextColor(0xFFF4F4F5);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f);
         topBar.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        final TextView filterBtn = new TextView(this);
-        filterBtn.setText("Pinned");
-        filterBtn.setTextColor(0xFFE4E4E7);
-        filterBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        filterBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
-        filterBtn.setBackground(boxBg(0xFF2A2A2A, 0xFF3F3F46));
-        filterBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                showPinnedOnly = !showPinnedOnly;
-                filterBtn.setBackground(boxBg(showPinnedOnly ? accentColor : 0xFF2A2A2A,
-                        showPinnedOnly ? accentColor : 0xFF3F3F46));
-                applyFilter();
-            }
-        });
-        topBar.addView(filterBtn);
+        // 3 Tabs: All | Pinned | Hide Recents
+        LinearLayout tabRow = new LinearLayout(this);
+        tabRow.setOrientation(LinearLayout.HORIZONTAL);
+        tabRow.setPadding(dp(14), dp(10), dp(14), dp(4));
+        root.addView(tabRow);
+
+        String[] tabNames = new String[] { "All Apps", "Pinned", "Hide from Recents" };
+        tabBtns = new TextView[3];
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            TextView b = new TextView(this);
+            b.setText(tabNames[i]);
+            b.setGravity(Gravity.CENTER);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            b.setPadding(dp(6), dp(8), dp(6), dp(8));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i < 2) lp.rightMargin = dp(6);
+            tabRow.addView(b, lp);
+            tabBtns[i] = b;
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    currentTab = idx;
+                    styleTabs();
+                    applyFilter();
+                }
+            });
+        }
+        styleTabs();
 
         TextView hint = new TextView(this);
-        hint.setText("Tap an app to pin/unpin. Toggle 'Float' to open as a MIUI floating window. Hold & drag icons directly inside the side panel (or use ↑↓ here) to reorder.");
+        hint.setText("Tap an app to pin/unpin. In 'Hide from Recents', tap apps to hide them from Recent Apps (keyboards & sharing menus are auto-hidden).");
         hint.setTextColor(0xFFA1A1AA);
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        hint.setPadding(dp(16), dp(10), dp(16), dp(6));
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        hint.setPadding(dp(16), dp(6), dp(16), dp(6));
         root.addView(hint);
 
         EditText search = new EditText(this);
@@ -126,21 +148,35 @@ public final class AppPickerActivity extends Activity {
         root.addView(listView, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                final List<AppInfoCache.AppEntry> loaded = AppInfoCache.loadLaunchableApps(AppPickerActivity.this);
-                new Handler(Looper.getMainLooper()).post(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (isFinishing() || isDestroyed()) return;
-                        allApps.clear();
-                        allApps.addAll(loaded);
-                        applyFilter();
-                    }
-                });
-            }
-        }).start();
+        List<AppInfoCache.AppEntry> cached = AppInfoCache.getCachedLaunchableApps();
+        if (cached != null) {
+            allApps.addAll(cached);
+            applyFilter();
+        } else {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    final List<AppInfoCache.AppEntry> loaded = AppInfoCache.loadLaunchableApps(AppPickerActivity.this);
+                    new Handler(Looper.getMainLooper()).post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (isFinishing() || isDestroyed()) return;
+                            allApps.clear();
+                            allApps.addAll(loaded);
+                            applyFilter();
+                        }
+                    });
+                }
+            }).start();
+        }
+    }
+
+    private void styleTabs() {
+        for (int i = 0; i < tabBtns.length; i++) {
+            boolean sel = (i == currentTab);
+            tabBtns[i].setTextColor(sel ? 0xFFFFFFFF : 0xFFA1A1AA);
+            tabBtns[i].setBackground(boxBg(sel ? accentColor : 0xFF262626, sel ? accentColor : 0xFF3F3F46));
+        }
     }
 
     private void rebuildPinnedMap() {
@@ -150,26 +186,35 @@ public final class AppPickerActivity extends Activity {
 
     private void applyFilter() {
         filteredApps.clear();
-        if (showPinnedOnly) {
+        if (currentTab == TAB_PINNED) {
             for (PinnedApp pa : pinnedApps) {
                 String label = AppInfoCache.getLabel(this, pa.packageName);
-                if (currentQuery.isEmpty() || label.toLowerCase().contains(currentQuery)
-                        || pa.packageName.toLowerCase().contains(currentQuery)) {
+                if (matchesQuery(label, pa.packageName)) {
                     filteredApps.add(new AppInfoCache.AppEntry(pa.packageName, label));
+                }
+            }
+        } else if (currentTab == TAB_HIDDEN_RECENTS) {
+            // Show currently hidden apps first, then all others
+            for (AppInfoCache.AppEntry e : allApps) {
+                if (hiddenRecents.contains(e.packageName) && matchesQuery(e.label, e.packageName)) {
+                    filteredApps.add(e);
+                }
+            }
+            for (AppInfoCache.AppEntry e : allApps) {
+                if (!hiddenRecents.contains(e.packageName) && matchesQuery(e.label, e.packageName)) {
+                    filteredApps.add(e);
                 }
             }
         } else {
             for (PinnedApp pa : pinnedApps) {
                 String label = AppInfoCache.getLabel(this, pa.packageName);
-                if (currentQuery.isEmpty() || label.toLowerCase().contains(currentQuery)
-                        || pa.packageName.toLowerCase().contains(currentQuery)) {
+                if (matchesQuery(label, pa.packageName)) {
                     filteredApps.add(new AppInfoCache.AppEntry(pa.packageName, label));
                 }
             }
             for (AppInfoCache.AppEntry e : allApps) {
                 if (pinnedMap.containsKey(e.packageName)) continue;
-                if (currentQuery.isEmpty() || e.label.toLowerCase().contains(currentQuery)
-                        || e.packageName.toLowerCase().contains(currentQuery)) {
+                if (matchesQuery(e.label, e.packageName)) {
                     filteredApps.add(e);
                 }
             }
@@ -177,7 +222,13 @@ public final class AppPickerActivity extends Activity {
         adapter.notifyDataSetChanged();
     }
 
-    private void saveAndRefresh() {
+    private boolean matchesQuery(String label, String pkg) {
+        return currentQuery.isEmpty()
+                || label.toLowerCase().contains(currentQuery)
+                || pkg.toLowerCase().contains(currentQuery);
+    }
+
+    private void savePinnedAndRefresh() {
         rebuildPinnedMap();
         Prefs.savePinnedApps(this, pinnedApps);
         applyFilter();
@@ -192,12 +243,19 @@ public final class AppPickerActivity extends Activity {
         public View getView(int position, View convertView, ViewGroup parent) {
             final AppInfoCache.AppEntry entry = filteredApps.get(position);
             final PinnedApp pinned = pinnedMap.get(entry.packageName);
+            final boolean isHidden = hiddenRecents.contains(entry.packageName);
+            final boolean isAutoHidden = AppInfoCache.isAutoExcludedRecent(AppPickerActivity.this, entry.packageName);
 
             LinearLayout row = new LinearLayout(AppPickerActivity.this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(14), dp(10), dp(14), dp(10));
-            row.setBackgroundColor(pinned != null ? 0xFF1C1F1F : 0xFF141414);
+
+            if (currentTab == TAB_HIDDEN_RECENTS) {
+                row.setBackgroundColor((isHidden || isAutoHidden) ? 0xFF1F1C1C : 0xFF141414);
+            } else {
+                row.setBackgroundColor(pinned != null ? 0xFF1C1F1F : 0xFF141414);
+            }
 
             ImageView icon = new ImageView(AppPickerActivity.this);
             Bitmap bmp = AppInfoCache.getIcon(AppPickerActivity.this, entry.packageName, dp(36));
@@ -215,73 +273,111 @@ public final class AppPickerActivity extends Activity {
             textCol.addView(name);
 
             TextView sub = new TextView(AppPickerActivity.this);
-            sub.setText(pinned != null ? (pinned.openFloating ? "Pinned · Floating window" : "Pinned · Normal") : "Not pinned");
-            sub.setTextColor(pinned != null ? accentColor : 0xFF71717A);
+            if (currentTab == TAB_HIDDEN_RECENTS) {
+                if (isAutoHidden) {
+                    sub.setText("Auto-hidden (keyboard / share menu)");
+                    sub.setTextColor(0xFFA1A1AA);
+                } else if (isHidden) {
+                    sub.setText("Hidden from Recent Apps");
+                    sub.setTextColor(accentColor);
+                } else {
+                    sub.setText("Shown in Recent Apps");
+                    sub.setTextColor(0xFF71717A);
+                }
+            } else {
+                sub.setText(pinned != null ? (pinned.openFloating ? "Pinned · Floating window" : "Pinned · Normal") : "Not pinned");
+                sub.setTextColor(pinned != null ? accentColor : 0xFF71717A);
+            }
             sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             textCol.addView(sub);
 
             row.addView(textCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-            if (pinned != null) {
-                final int idx = pinnedApps.indexOf(pinned);
-                TextView up = makeMiniBtn("↑", idx > 0);
-                up.setOnClickListener(new View.OnClickListener() {
+            if (currentTab == TAB_HIDDEN_RECENTS) {
+                TextView hideChip = new TextView(AppPickerActivity.this);
+                hideChip.setText(isAutoHidden ? "Auto" : (isHidden ? "Hidden ✓" : "Visible"));
+                hideChip.setTextColor((isHidden || isAutoHidden) ? 0xFFFFFFFF : 0xFFA1A1AA);
+                hideChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+                hideChip.setPadding(dp(10), dp(6), dp(10), dp(6));
+                hideChip.setBackground(boxBg(isHidden ? accentColor : 0xFF262626,
+                        isHidden ? accentColor : 0xFF3F3F46));
+                row.addView(hideChip);
+
+                row.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        if (idx > 0) {
-                            PinnedApp p = pinnedApps.remove(idx);
-                            pinnedApps.add(idx - 1, p);
-                            saveAndRefresh();
+                        if (isAutoHidden) return;
+                        if (hiddenRecents.contains(entry.packageName)) {
+                            hiddenRecents.remove(entry.packageName);
+                        } else {
+                            hiddenRecents.add(entry.packageName);
                         }
+                        Prefs.saveHiddenRecentApps(AppPickerActivity.this, hiddenRecents);
+                        applyFilter();
                     }
                 });
-                LinearLayout.LayoutParams uLp = new LinearLayout.LayoutParams(dp(30), dp(30));
-                uLp.rightMargin = dp(4);
-                row.addView(up, uLp);
-
-                TextView down = makeMiniBtn("↓", idx < pinnedApps.size() - 1);
-                down.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        if (idx < pinnedApps.size() - 1) {
-                            PinnedApp p = pinnedApps.remove(idx);
-                            pinnedApps.add(idx + 1, p);
-                            saveAndRefresh();
+            } else {
+                if (pinned != null) {
+                    final int idx = pinnedApps.indexOf(pinned);
+                    TextView up = makeMiniBtn("↑", idx > 0);
+                    up.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            if (idx > 0) {
+                                PinnedApp p = pinnedApps.remove(idx);
+                                pinnedApps.add(idx - 1, p);
+                                savePinnedAndRefresh();
+                            }
                         }
-                    }
-                });
-                LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(dp(30), dp(30));
-                dLp.rightMargin = dp(8);
-                row.addView(down, dLp);
+                    });
+                    LinearLayout.LayoutParams uLp = new LinearLayout.LayoutParams(dp(30), dp(30));
+                    uLp.rightMargin = dp(4);
+                    row.addView(up, uLp);
 
-                TextView floatChip = new TextView(AppPickerActivity.this);
-                floatChip.setText(pinned.openFloating ? "Float ✓" : "Normal");
-                floatChip.setTextColor(pinned.openFloating ? 0xFFFFFFFF : 0xFFA1A1AA);
-                floatChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-                floatChip.setPadding(dp(10), dp(6), dp(10), dp(6));
-                floatChip.setBackground(boxBg(pinned.openFloating ? accentColor : 0xFF262626,
-                        pinned.openFloating ? accentColor : 0xFF3F3F46));
-                floatChip.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        pinned.openFloating = !pinned.openFloating;
-                        saveAndRefresh();
-                    }
-                });
-                row.addView(floatChip);
-            }
+                    TextView down = makeMiniBtn("↓", idx < pinnedApps.size() - 1);
+                    down.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            if (idx < pinnedApps.size() - 1) {
+                                PinnedApp p = pinnedApps.remove(idx);
+                                pinnedApps.add(idx + 1, p);
+                                savePinnedAndRefresh();
+                            }
+                        }
+                    });
+                    LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(dp(30), dp(30));
+                    dLp.rightMargin = dp(8);
+                    row.addView(down, dLp);
 
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (pinned != null) {
-                        pinnedApps.remove(pinned);
-                    } else {
-                        pinnedApps.add(new PinnedApp(entry.packageName, false));
-                    }
-                    saveAndRefresh();
+                    TextView floatChip = new TextView(AppPickerActivity.this);
+                    floatChip.setText(pinned.openFloating ? "Float ✓" : "Normal");
+                    floatChip.setTextColor(pinned.openFloating ? 0xFFFFFFFF : 0xFFA1A1AA);
+                    floatChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+                    floatChip.setPadding(dp(10), dp(6), dp(10), dp(6));
+                    floatChip.setBackground(boxBg(pinned.openFloating ? accentColor : 0xFF262626,
+                            pinned.openFloating ? accentColor : 0xFF3F3F46));
+                    floatChip.setOnClickListener(new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            pinned.openFloating = !pinned.openFloating;
+                            savePinnedAndRefresh();
+                        }
+                    });
+                    row.addView(floatChip);
                 }
-            });
+
+                row.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        if (pinned != null) {
+                            pinnedApps.remove(pinned);
+                        } else {
+                            pinnedApps.add(new PinnedApp(entry.packageName, false));
+                        }
+                        savePinnedAndRefresh();
+                    }
+                });
+            }
 
             return row;
         }
